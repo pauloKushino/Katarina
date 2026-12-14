@@ -1,0 +1,675 @@
+// Bateria de testes do canvas (modo de teste, sem gastar sessões do Claude: KC_TESTE_SEM_CLAUDE=1).
+// Fase 1 mexe em tudo e grava o layout; fase 2 reabre o app com os mesmos dados e confere o que voltou.
+// Rodar: KC_TESTE=<pasta-prints> KC_TESTE_SEM_CLAUDE=1 KC_TESTE_SUITE=1 npx electron .  (depois =2)
+const fs = require('fs');
+const path = require('path');
+
+module.exports = async function suite(fase, c) {
+  const { janela, terminais, definirAviso, esperar, VAULT, navegadores } = c;
+  // Print com a janela coberta (usuário usando o PC) falha: registra e segue, sem derrubar a bateria.
+  const print = async (nome) => { try { await c.print(nome); } catch (e) { console.log(`[suite] (print ${nome} não saiu: ${e.message})`); } };
+  const resultados = [];
+  const checar = (nome, ok, detalhe = '') => {
+    resultados.push({ nome, ok });
+    console.log(`[suite] ${ok ? 'OK  ' : 'FALHOU'} ${nome}${detalhe ? ` — ${detalhe}` : ''}`);
+  };
+  const js = (codigo) => janela.webContents.executeJavaScript(codigo).catch((e) => `erro: ${e.message}`);
+  const visivel = `[...document.querySelectorAll('.caixa-espaco')].find((x) => x.style.display !== 'none')`;
+  const clicar = (seletor, texto) => js(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(seletor)})].find((x) => x.textContent.includes(${JSON.stringify(texto)})); if (b) b.click(); return Boolean(b); })()`);
+  const abaLateral = (nome) => clicar('.abas-lateral button', nome);
+  const abrirProjeto = async (nome) => { await abaLateral('Projetos'); await esperar(300); return clicar('.item-projeto', nome); };
+  const tiposVisiveis = () => js(`[...${visivel}.querySelectorAll('.react-flow__node')].map((n) => [...n.classList].find((c) => c.startsWith('react-flow__node-')).replace('react-flow__node-', '')).sort().join(',')`);
+  const terminaisVisiveis = () => js(`[...${visivel}.querySelectorAll('.react-flow__node-terminal')].map((n) => n.getAttribute('data-id'))`);
+  // Abas do Chrome de um espaço (cada espaço tem o seu).
+  const abas = async (espaco = 'p:GarimpaTech') => (await (await fetch(`${navegadores.get(espaco).url}/json/list`)).json()).filter((a) => a.type === 'page').map((a) => a.url);
+
+  await esperar(5000);
+
+  if (fase === '1') {
+    // Cookie de teste no Chrome do Geral: deve chegar ao Chrome do projeto quando ele abrir
+    const geral = navegadores.get('geral');
+    for (let i = 0; i < 20 && geral.ws?.readyState !== 1; i++) await esperar(500);
+    await geral.cdpPedir('Network.setCookie', { name: 'kc_teste', value: 'login-do-geral', domain: 'example.com', path: '/', secure: true, expires: Date.now() / 1000 + 3600 });
+
+    // Projetos e espaço novo
+    const nomes = await js(`[...document.querySelectorAll('.item-projeto .nome')].map((x) => x.textContent)`);
+    checar('barra lista os projetos', nomes.includes('Geral') && nomes.includes('GarimpaTech'), nomes.join(' | '));
+    checar('abre o GarimpaTech', await abrirProjeto('GarimpaTech'));
+    await esperar(3000);
+    checar('espaço novo: terminal, nota, navegador e git', (await tiposVisiveis()) === 'git,navegador,nota,terminal', await tiposVisiveis());
+    const h1 = await js(`${visivel}.querySelector('.corpo-nota h1')?.textContent`);
+    checar('nota renderizada', h1 === 'GarimpaTech', h1);
+    const branch = await js(`${visivel}.querySelector('.bloco.git .cabecalho .sub')?.textContent || ''`);
+    checar('bloco Git mostra a branch do projeto', branch.includes('⎇'), branch);
+
+    // Git num repositório temporário: arquivo alterado e arquivo novo, com diff
+    const repo = path.join(require('os').tmpdir(), `kc-teste-repo-${Date.now()}`);
+    fs.mkdirSync(repo);
+    const { execFileSync } = require('child_process');
+    const g = (...a) => execFileSync('git', ['-c', 'user.name=teste', '-c', 'user.email=t@t', ...a], { cwd: repo });
+    g('init', '-q', '-b', 'v1.2-teste');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'linha antiga\n');
+    g('add', '.');
+    g('commit', '-q', '-m', 'primeiro commit');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'linha nova\n');
+    fs.writeFileSync(path.join(repo, 'b.txt'), 'arquivo novo\n');
+    const est = await js(`window.canvas.gitEstado(${JSON.stringify(repo)})`);
+    checar('git: branch com ponto e arquivos alterados', est?.branch === 'v1.2-teste' && est.arquivos.length === 2 && est.commits[0]?.assunto === 'primeiro commit', JSON.stringify(est).slice(0, 120));
+    const diffA = String(await js(`window.canvas.gitDiff(${JSON.stringify(repo)}, 'a.txt', ' M')`));
+    const diffB = String(await js(`window.canvas.gitDiff(${JSON.stringify(repo)}, 'b.txt', '??')`));
+    checar('git: diff do alterado e conteúdo do novo', diffA.includes('-linha antiga') && diffA.includes('+linha nova') && diffB.includes('+arquivo novo'));
+    checar('git: recusa arquivo fora da pasta', (await js(`window.canvas.gitDiff(${JSON.stringify(repo)}, '../../Windows/win.ini', '??')`)) === '');
+    try { fs.rmSync(repo, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); } catch {}
+    const proj = navegadores.get('p:GarimpaTech');
+    checar('projeto tem Chrome próprio (outra porta)', Boolean(proj) && proj.porta !== geral.porta, proj && `${geral.porta} / ${proj.porta}`);
+    for (let i = 0; i < 20 && proj?.ws?.readyState !== 1; i++) await esperar(500);
+    await esperar(1500);
+    const cookies = await proj?.cdpPedir('Network.getCookies', { urls: ['https://example.com/'] });
+    checar('logins do Geral copiados para o projeto', Boolean(cookies?.cookies?.some((k) => k.name === 'kc_teste')));
+
+    // Terminal de verdade (PowerShell recebe o que é digitado e responde)
+    const [idTerm] = await terminaisVisiveis();
+    await js(`window.canvas.escrever(${JSON.stringify(idTerm)}, 'echo kc-eco-$((6*7))\\r')`);
+    await esperar(2500);
+    const tela = await js(`${visivel}.querySelector('.react-flow__node-terminal .xterm-rows')?.textContent || ''`);
+    checar('terminal executa comando', tela.includes('kc-eco-42'));
+
+    // Aviso "sua vez": resposta automática do terminal não apaga; tecla do usuário apaga
+    definirAviso(idTerm, { tipo: 'vez' });
+    await esperar(500);
+    checar('aviso aparece no bloco', await js(`Boolean(${visivel}.querySelector('.bloco.esperando-vez'))`));
+    checar('selo no topo', (await js(`document.querySelector('.topo-lateral .selo-espera')?.textContent || ''`)).includes('1'));
+    await js(`window.canvas.escrever(${JSON.stringify(idTerm)}, '\\x1b[I\\x1b[O')`);
+    await esperar(400);
+    checar('foco do terminal não apaga o aviso', await js(`Boolean(${visivel}.querySelector('.bloco.esperando-vez'))`));
+    await js(`window.canvas.escrever(${JSON.stringify(idTerm)}, ' ')`);
+    await esperar(400);
+    checar('tecla do usuário apaga o aviso', !(await js(`Boolean(${visivel}.querySelector('.bloco.esperando-vez'))`)));
+
+    // Tarefas: nota temporária no vault aparece sozinha; a caixinha conclui no arquivo
+    const rel = 'Inbox/zz-teste-canvas.md';
+    const abs = path.join(VAULT, rel);
+    fs.writeFileSync(abs, '# teste do canvas\n\n- [ ] zz tarefa de teste do canvas\n');
+    try {
+      await abaLateral('Tarefas');
+      await esperar(300);
+      await js(`(() => { const f = document.querySelector('.filtro input'); if (f && f.checked) f.click(); })()`);
+      await esperar(1800);
+      const achou = await js(`[...document.querySelectorAll('.item-tarefa')].some((x) => x.textContent.includes('zz tarefa de teste do canvas'))`);
+      checar('tarefa nova aparece sem recarregar', achou);
+      await js(`[...document.querySelectorAll('.item-tarefa')].find((x) => x.textContent.includes('zz tarefa de teste do canvas'))?.querySelector('input').click()`);
+      await esperar(1500);
+      const texto = fs.readFileSync(abs, 'utf8');
+      checar('caixinha conclui no vault', /- \[x\] zz tarefa de teste do canvas ✅ \d{4}-\d{2}-\d{2}/.test(texto), texto.split('\n')[2]);
+      await esperar(1000);
+      checar('tarefa concluída sai da lista', !(await js(`[...document.querySelectorAll('.item-tarefa')].some((x) => x.textContent.includes('zz tarefa de teste do canvas'))`)));
+    } finally {
+      fs.unlinkSync(abs);
+    }
+
+    // Soltar tarefa no canvas: bloco da tarefa + sessão ligada
+    const antes = (await terminaisVisiveis()).length;
+    await js(`(() => {
+      const area = ${visivel}.querySelector('.area'); const r = area.getBoundingClientRect();
+      const dt = new DataTransfer();
+      dt.setData('application/x-katarina-tarefa', JSON.stringify({ texto: 'zz tarefa solta', caminho: 'Teste.md', numero: 0 }));
+      area.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, clientX: r.left + 100, clientY: r.top + 500, bubbles: true }));
+    })()`);
+    await esperar(1500);
+    checar('soltar tarefa cria bloco e sessão', (await terminaisVisiveis()).length === antes + 1
+      && await js(`Boolean(${visivel}.querySelector('.react-flow__node-tarefa')) && Boolean(${visivel}.querySelector('.react-flow__edge.ligacao.tarefa'))`));
+
+    // + Sessão e fechar
+    const n1 = terminais.size;
+    await js(`[...${visivel}.querySelectorAll('.barra button')].find((b) => b.textContent.includes('+ Sessão')).click()`);
+    await esperar(1500);
+    checar('+ Sessão abre um terminal no espaço visível', terminais.size === n1 + 1 && (await terminaisVisiveis()).length === antes + 2, `${n1} -> ${terminais.size}`);
+    // Fecha a sessão aberta pelo "+ Sessão" (título = nome da pasta), não a da tarefa.
+    await js(`[...${visivel}.querySelectorAll('.react-flow__node-terminal')].find((n) => n.querySelector('.cabecalho strong').textContent === 'bot_gamer_hardware').querySelector('.fechar').click()`);
+    await esperar(1500);
+    checar('fechar o bloco encerra o terminal', terminais.size === n1, `${terminais.size}`);
+
+    // Navegador: abrir página, Ctrl+C, trocar de espaço e voltar com as abas do projeto
+    await js(`window.canvas.navIr('p:GarimpaTech', 'example.com')`);
+    await esperar(4000);
+    checar('navega pela barra de endereço', (await abas()).some((u) => u.startsWith('https://example.com')));
+    await js(`window.canvas.navAtalho('p:GarimpaTech', { key: 'a', code: 'KeyA', keyCode: 65, modificadores: 2, comando: 'selectAll' })`);
+    await esperar(500);
+    const copiado = await js(`window.canvas.navCopiar('p:GarimpaTech')`);
+    checar('Ctrl+A / Ctrl+C copiam o texto da página', String(copiado).includes('documentation'), String(copiado).slice(0, 40));
+    await print('suite-1-garimpatech');
+    checar('volta ao Geral', await abrirProjeto('Geral'));
+    await esperar(5000);
+    const abasGeral = await abas('geral');
+    checar('Chrome do Geral não vê as abas do projeto', !abasGeral.some((u) => u.includes('example.com')), abasGeral.join(' '));
+    checar('projeto continua com a aba dele (sem trocar abas)', (await abas()).some((u) => u.includes('example.com')));
+    await abrirProjeto('GarimpaTech');
+    await esperar(5000);
+    const abasProjeto = await abas();
+    checar('projeto recupera as abas dele', abasProjeto.some((u) => u.includes('example.com')), abasProjeto.join(' '));
+
+    // Segurança: a janela não sai do canvas
+    await js(`location.href = 'https://example.com/'`);
+    await esperar(1500);
+    checar('janela não navega para sites', (await js('location.protocol')) === 'file:');
+
+    // Muita saída no terminal: 20 mil linhas chegam inteiras e a tela continua respondendo
+    const [idT] = await terminaisVisiveis();
+    const t0 = Date.now();
+    await js(`window.canvas.escrever(${JSON.stringify(idT)}, '1..20000 | % { \\"linha-$_\\" }; echo kc-fim-volume\\r')`);
+    let viuFim = false;
+    for (let i = 0; i < 40 && !viuFim; i++) {
+      await esperar(500);
+      viuFim = String(await js(`${visivel}.querySelector('.react-flow__node-terminal .xterm-rows')?.textContent || ''`)).includes('kc-fim-volume');
+    }
+    const resposta = Date.now();
+    await js('1 + 1');
+    checar('20 mil linhas no terminal sem travar', viuFim && Date.now() - resposta < 1000, `${Math.round((Date.now() - t0) / 1000)}s`);
+
+    // Chrome do canvas cai: volta sozinho e reabre as abas do espaço
+    const pidChrome = () => navegadores.get('p:GarimpaTech')?.chrome?.pid;
+    const pid = pidChrome();
+    if (pid) {
+      try { process.kill(pid); } catch {}
+      let voltou = false;
+      for (let i = 0; i < 30 && !voltou; i++) {
+        await esperar(1000);
+        voltou = await abas().then((l) => l.some((u) => u.includes('example.com'))).catch(() => false);
+      }
+      checar('Chrome que caiu volta com as abas', voltou && pidChrome() && pidChrome() !== pid);
+    } else {
+      checar('Chrome que caiu volta com as abas', false, 'sem pid do Chrome');
+    }
+    await print('suite-1-fim');
+  }
+
+  if (fase === '2') {
+    // Reaberto com os mesmos dados: o espaço ativo era o GarimpaTech
+    await esperar(3000);
+    const tipos = await tiposVisiveis();
+    checar('reabre no último espaço com o layout salvo', tipos === 'git,navegador,nota,tarefa,terminal,terminal', tipos);
+    checar('ligação da tarefa restaurada', await js(`Boolean(${visivel}.querySelector('.react-flow__edge.ligacao.tarefa'))`));
+    await esperar(6000);
+    const abasProjeto = await abas();
+    checar('abas do projeto restauradas', abasProjeto.some((u) => u.includes('example.com')), abasProjeto.join(' '));
+    await print('suite-2-reaberto');
+  }
+
+  // Fase 3 (depois da 2, com KC_HIBERNAR_MS curto): fechar projeto, reabrir e hibernação do Chrome
+  if (fase === '3') {
+    await esperar(3000);
+    await js('window.confirm = () => true'); // o × pergunta antes de parar as sessões
+    await abrirProjeto('Geral'); // o Geral monta agora (e sobe a sessão dele)
+    await esperar(1500);
+    const antes = terminais.size;
+    await js(`[...document.querySelectorAll('.item-projeto')].find((x) => x.textContent.includes('GarimpaTech'))?.querySelector('.fechar-projeto')?.click()`);
+    await esperar(2500);
+    checar('fechar projeto para as sessões dele', terminais.size === antes - 2, `${antes} -> ${terminais.size}`);
+    checar('fechar projeto fecha o Chrome dele', !navegadores.has('p:GarimpaTech'));
+    checar('projeto fechado sai da lista de abertos', !(await js(`[...document.querySelectorAll('.item-projeto')].find((x) => x.textContent.includes('GarimpaTech'))?.querySelector('.fechar-projeto') ? 'sim' : ''`)));
+    await abrirProjeto('GarimpaTech');
+    await esperar(4000);
+    const tipos = await tiposVisiveis();
+    checar('reabrir traz o layout de volta', tipos === 'git,navegador,nota,tarefa,terminal,terminal', tipos);
+    checar('reabrir sobe as sessões de novo', terminais.size === antes, `${terminais.size}`);
+    await esperar(6000);
+    checar('reabrir traz as abas', (await abas()).some((u) => u.includes('example.com')));
+
+    // Hibernação: projeto escondido e sem terminais
+    for (let i = 0; i < 2; i++) {
+      await js(`${visivel}.querySelector('.react-flow__node-terminal .fechar')?.click()`);
+      await esperar(800);
+    }
+    await abrirProjeto('Geral');
+    let hibernou = false;
+    for (let i = 0; i < 30 && !hibernou; i++) { await esperar(1000); hibernou = navegadores.get('p:GarimpaTech')?.hibernando; }
+    checar('Chrome do projeto escondido e sem sessões hiberna', hibernou && !navegadores.get('p:GarimpaTech').chrome);
+    await abrirProjeto('GarimpaTech');
+    let voltou = false;
+    for (let i = 0; i < 20 && !voltou; i++) { await esperar(1000); voltou = await abas().then((l) => l.some((u) => u.includes('example.com'))).catch(() => false); }
+    checar('ao voltar, o Chrome acorda com as abas', voltou && !navegadores.get('p:GarimpaTech').hibernando);
+    await print('suite-3-fim');
+  }
+
+  // Fase 4: busca (Ctrl+K), atalhos, aviso fora do canvas, nota editável, + Nota, modelo, arquivos mexidos
+  if (fase === '4') {
+    await esperar(3000);
+    const tecla = (key, extra = {}) => js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, ctrlKey: true, bubbles: true, ...${JSON.stringify(extra)} }))`);
+    const digitar = (seletor, valor) => js(`(() => {
+      const el = document.querySelector(${JSON.stringify(seletor)}); if (!el) return false;
+      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(valor)});
+      el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    const enter = (seletor) => js(`document.querySelector(${JSON.stringify(seletor)})?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+    const nomeEspaco = () => js(`${visivel}.querySelector('.nome-espaco')?.textContent`);
+
+    // Ctrl+K
+    await tecla('k');
+    await esperar(400);
+    checar('Ctrl+K abre a busca', await js(`Boolean(document.querySelector('.paleta'))`));
+    await digitar('.paleta input', 'garimpa');
+    await esperar(4000);
+    const itens = String(await js(`[...document.querySelectorAll('.item-paleta')].map((b) => b.querySelector('.tipo-paleta').textContent + ':' + b.querySelector('.titulo-paleta').textContent).join(' | ')`));
+    checar('busca acha o projeto', itens.includes('projeto:GarimpaTech'), itens.slice(0, 120));
+    checar('busca acha notas do vault', itens.includes('nota:'), itens.slice(0, 160));
+    await js(`document.querySelector('.paleta input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await esperar(300);
+    checar('Esc fecha a busca', !(await js(`Boolean(document.querySelector('.paleta'))`)));
+
+    // Ctrl+1…9 e Ctrl+Shift+N
+    await tecla('1');
+    await esperar(1500);
+    checar('Ctrl+1 abre o Geral', (await nomeEspaco()) === 'Geral', await nomeEspaco());
+    const ordem = await js(`[...document.querySelectorAll('.item-projeto .nome')].map((x) => x.textContent)`);
+    const iGarimpa = ordem.indexOf('GarimpaTech');
+    await tecla(String(iGarimpa + 1));
+    await esperar(2500);
+    checar(`Ctrl+${iGarimpa + 1} abre o GarimpaTech`, (await nomeEspaco()) === 'GarimpaTech', await nomeEspaco());
+    const antes = (await terminaisVisiveis()).length;
+    await tecla('N', { shiftKey: true });
+    await esperar(2500);
+    const depois = (await terminaisVisiveis()).length;
+    checar('Ctrl+Shift+N abre uma sessão no espaço visível', depois === antes + 1, `${antes} -> ${depois} (${await nomeEspaco()}, total ${terminais.size})`);
+
+    // Ctrl+Shift+E leva até a sessão esperando (em outro espaço) + aviso fora do canvas
+    await abrirProjeto('Geral');
+    await esperar(1500);
+    const [idGeral] = await terminaisVisiveis();
+    await abrirProjeto('GarimpaTech');
+    await esperar(1500);
+    janela.blur();
+    // Mesmo caminho do hook real: pedido de permissão e, logo depois, o "esperando sua resposta" (idle_prompt),
+    // que não pode cancelar o aviso no Telegram.
+    terminais.get(idGeral).sessao ||= { sessionId: 'teste-aviso' };
+    const sid = terminais.get(idGeral).sessao.sessionId;
+    c.receberEvento({ sessionId: sid, notificacao: 'permission_prompt', mensagem: 'Claude needs your permission to use Bash' });
+    await esperar(500);
+    checar('notificação do Windows com o canvas fora de foco', c.avisosDeTeste.some((a) => a.canal === 'windows' && a.corpo.includes('Geral')), JSON.stringify(c.avisosDeTeste.slice(-1)));
+    c.receberEvento({ sessionId: sid, notificacao: 'idle_prompt', mensagem: 'Claude is waiting for your input' });
+    checar('idle_prompt não rebaixa a permissão', terminais.get(idGeral).aviso?.tipo === 'permissao', JSON.stringify(terminais.get(idGeral).aviso));
+    await esperar(Number(process.env.KC_TELEGRAM_MS || 3000) + 1500);
+    checar('Telegram quando continua esperando', c.avisosDeTeste.some((a) => a.canal === 'telegram'), JSON.stringify(c.avisosDeTeste.slice(-1)).slice(0, 120));
+    await tecla('E', { shiftKey: true });
+    await esperar(2000);
+    checar('Ctrl+Shift+E vai até a sessão esperando', (await nomeEspaco()) === 'Geral');
+
+    // + Nota (Inbox) e nota editável com proteção contra conflito
+    const titulo = `zz teste canvas ${Date.now()}`;
+    await js(`[...${visivel}.querySelectorAll('.barra button')].find((b) => b.textContent === '+ Nota').click()`);
+    await esperar(300);
+    await digitar('.barra input.pedido', titulo);
+    await enter('.barra input.pedido');
+    await esperar(1500);
+    const abs = path.join(VAULT, 'Inbox', `${titulo}.md`);
+    checar('+ Nota cria no Inbox e abre o bloco', fs.existsSync(abs) && await js(`[...${visivel}.querySelectorAll('.bloco.nota strong')].some((s) => s.textContent === ${JSON.stringify(titulo)})`));
+    try {
+      const bloco = `[...${visivel}.querySelectorAll('.bloco.nota')].find((b) => b.querySelector('strong').textContent === ${JSON.stringify(titulo)})`;
+      await js(`[...${bloco}.querySelectorAll('.cabecalho button')].find((b) => b.textContent === 'Editar').click()`);
+      await esperar(400);
+      await digitar('.editor-nota', `# ${titulo}\n\ntexto escrito no canvas\n`);
+      await js(`[...${bloco}.querySelectorAll('.cabecalho button')].find((b) => b.textContent === 'Gravar').click()`);
+      await esperar(1000);
+      checar('editar e gravar a nota', fs.readFileSync(abs, 'utf8').includes('texto escrito no canvas'));
+      await js(`[...${bloco}.querySelectorAll('.cabecalho button')].find((b) => b.textContent === 'Editar').click()`);
+      await esperar(400);
+      fs.appendFileSync(abs, 'linha escrita pela Katarina\n'); // a nota muda no disco durante a edição
+      await esperar(1500);
+      await digitar('.editor-nota', 'versão do canvas que não pode apagar a outra');
+      await js(`[...${bloco}.querySelectorAll('.cabecalho button')].find((b) => b.textContent === 'Gravar').click()`);
+      await esperar(1000);
+      checar('não sobrescreve nota que mudou durante a edição', fs.readFileSync(abs, 'utf8').includes('linha escrita pela Katarina')
+        && (await js(`${bloco}.querySelector('.aviso-nota')?.textContent || ''`)).includes('Não gravei'));
+    } finally {
+      fs.rmSync(abs, { force: true });
+    }
+
+    // Modelo "Pesquisa": nota no Inbox + sessão ligada a ela
+    const tema = `zz tema ${Date.now()}`;
+    await js(`(() => { const s = ${visivel}.querySelector('.barra select.modelos'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'pesquisa'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await esperar(300);
+    await digitar('.barra input.pedido', tema);
+    await enter('.barra input.pedido');
+    await esperar(1500);
+    const absPesquisa = path.join(VAULT, 'Inbox', `Pesquisa - ${tema}.md`);
+    checar('modelo Pesquisa: nota + sessão ligadas', fs.existsSync(absPesquisa)
+      && await js(`[...${visivel}.querySelectorAll('.react-flow__node-terminal strong')].some((s) => s.textContent.startsWith('Pesquisa:'))`));
+    fs.rmSync(absPesquisa, { force: true });
+
+    // Arquivos mexidos pela sessão
+    c.anotarArquivo(idGeral, terminais.get(idGeral), { type: 'tool_use', name: 'Edit', input: { file_path: 'C:\\Users\\User\\Katarina\\CLAUDE.md' } });
+    await esperar(600);
+    checar('arquivos mexidos aparecem no bloco', (await js(`${visivel}.querySelector('.cabecalho .arquivos')?.textContent || ''`)).includes('1'));
+
+    // Conversa antiga escolhida na busca: terminal que retoma ela
+    const n1 = (await terminaisVisiveis()).length;
+    await js(`window.dispatchEvent(new CustomEvent('kc:acao', { detail: { espaco: 'geral', tipo: 'retomar', sessionId: '00000000-0000-0000-0000-000000000000', pasta: 'C:\\\\Users\\\\User\\\\Katarina', titulo: 'conversa antiga' } }))`);
+    await esperar(1500);
+    checar('retomar conversa da busca abre um terminal', (await terminaisVisiveis()).length === n1 + 1);
+    await print('suite-4-fim');
+  }
+
+  // Fase 5: Apps, abas do navegador (abrir/fechar) e fechar/reabrir o bloco do navegador.
+  if (fase === '5') {
+    await abrirProjeto('GarimpaTech');
+    await esperar(4000);
+    const blocoNav = `${visivel}.querySelector('.react-flow__node-navegador')`;
+
+    await js(`[...${visivel}.querySelectorAll('.barra .apps > button')][0]?.click()`);
+    await esperar(500);
+    const nomesApps = String(await js(`[...${visivel}.querySelectorAll('.menu-apps .nome-app')].map((x) => x.textContent).join(',')`));
+    checar('menu Apps lista os apps padrão', ['Navegador', 'Katarina', 'PowerShell', 'CMD', 'Nota', 'Git', 'Editar apps'].every((n) => nomesApps.includes(n)), nomesApps);
+    const antes = (await terminaisVisiveis()).length;
+    await js(`[...${visivel}.querySelectorAll('.menu-apps .app')].find((b) => b.textContent.includes('CMD')).click()`);
+    await esperar(4000);
+    const idsDepois = await terminaisVisiveis();
+    const idCmd = idsDepois.find((x) => !terminais.get(x)?.sessao && terminais.get(x));
+    const telaCmd = String(await js(`[...${visivel}.querySelectorAll('.react-flow__node-terminal')].map((n) => n.querySelector('.xterm-rows')?.textContent || '').join('\\n')`));
+    checar('app CMD abre um terminal com o cmd', idsDepois.length === antes + 1 && /Microsoft Windows|Microsoft Corporation/.test(telaCmd), `${antes} -> ${idsDepois.length} ${idCmd || ''}`);
+    checar('menu fecha depois de escolher', !(await js(`Boolean(${visivel}.querySelector('.menu-apps'))`)));
+
+    const n0 = (await abas()).length;
+    await js(`${blocoNav}.querySelector('.nova-aba').click()`);
+    await esperar(2500);
+    const n1 = (await abas()).length;
+    checar('+ abre uma aba nova', n1 === n0 + 1, `${n0} -> ${n1}`);
+    await js(`[...${blocoNav}.querySelectorAll('.aba')].pop().querySelector('.fechar-aba').click()`);
+    await esperar(2500);
+    const n2 = (await abas()).length;
+    checar('× fecha a aba', n2 === n0, `${n1} -> ${n2}`);
+    await print('suite-5-abas');
+
+    await js(`${blocoNav}.querySelector('.cabecalho > .fechar').click()`);
+    await esperar(1500);
+    checar('× tira o navegador do canvas', !(await js(`Boolean(${blocoNav})`)));
+    checar('sem o bloco, o Chrome não fica "na tela"', navegadores.get('p:GarimpaTech')?.naTela === false);
+    await js(`[...${visivel}.querySelectorAll('.barra .apps > button')][0]?.click()`);
+    await esperar(500);
+    await js(`[...${visivel}.querySelectorAll('.menu-apps .app')].find((b) => b.textContent.includes('Navegador')).click()`);
+    await esperar(2500);
+    checar('app Navegador traz o bloco de volta', await js(`Boolean(${blocoNav})`));
+    checar('com o bloco, o Chrome volta a transmitir', navegadores.get('p:GarimpaTech')?.naTela === true);
+
+    await esperar(1500); // layout gravado
+    const salvos = JSON.parse(fs.readFileSync(path.join(require('electron').app.getPath('userData'), 'espacos.json'), 'utf8'));
+    const terms = (salvos.espacos['p:GarimpaTech']?.nos || []).filter((n) => n.type === 'terminal');
+    checar('layout guarda o comando do terminal de app', terms.some((n) => n.comando === 'cmd.exe'), terms.map((n) => n.comando).join(','));
+
+    // Caixa alert da página: aparece no bloco e o OK destrava a aba.
+    const nav5 = navegadores.get('p:GarimpaTech');
+    nav5.cdp('Runtime.evaluate', { expression: 'setTimeout(() => alert("oi do teste kc"), 50)' });
+    await esperar(1500);
+    checar('alert da página aparece no bloco', String(await js(`${blocoNav}.querySelector('.dialogo-pagina')?.textContent || ''`)).includes('oi do teste kc'));
+    await js(`${blocoNav}.querySelector('.dialogo-pagina button.ok')?.click()`);
+    await esperar(1500);
+    const vivo = await nav5.cdpPedir('Runtime.evaluate', { expression: '1 + 1', returnByValue: true });
+    checar('OK fecha a caixa e a aba volta a responder', !(await js(`Boolean(${blocoNav}.querySelector('.dialogo-pagina'))`)) && vivo?.result?.value === 2);
+
+    // Copiar dentro da página vai para o Windows só logo depois de um gesto do usuário.
+    const { clipboard } = require('electron');
+    const ler = async () => String(await clipboard.readText()); // devolve Promise em algumas versões do Electron
+    const guardado = await ler();
+    // Copiar como num site de verdade (https); numa aba about:blank não existe navigator.clipboard.
+    nav5.cdp('Page.navigate', { url: 'https://example.com/' });
+    await esperar(4000);
+    clipboard.writeText('kc-antes');
+    nav5.ultimaEntrada = 0;
+    nav5.cdp('Runtime.evaluate', { expression: 'navigator.clipboard.writeText("kc-sem-gesto")' });
+    await esperar(1000);
+    const semGesto = await ler();
+    checar('página sem gesto não mexe na área de transferência', semGesto === 'kc-antes', semGesto);
+    nav5.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: 5, y: 5, button: 'left', clickCount: 1 });
+    nav5.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 5, y: 5, button: 'left', clickCount: 1 });
+    nav5.cdp('Runtime.evaluate', { expression: 'navigator.clipboard.writeText("kc-copiado-123")' });
+    await esperar(1000);
+    const comGesto = await ler();
+    const pagina = await nav5.cdpPedir('Runtime.evaluate', { expression: 'location.href + " kcCopiar:" + typeof kcCopiar + " clipboard:" + typeof navigator.clipboard', returnByValue: true });
+    checar('botão copiar do site chega ao Windows', comGesto === 'kc-copiado-123', `${comGesto} | ${pagina?.result?.value}`);
+    clipboard.writeText(guardado); // devolve o que o usuário tinha copiado
+    await print('suite-5-fim');
+  }
+
+  // Fase "servico": botão ▶ Iniciar/■ Parar de um projeto com "servico:" e a página dele no navegador do espaço.
+  // Usa um n8n só do teste (container kc-teste-n8n, porta 5679, volume kc-teste-n8n-data). O n8n de verdade
+  // (container n8n, volume n8n_data) não é tocado: só conferido no começo e no fim.
+  if (fase === 'servico') {
+    const { execFileSync } = require('child_process');
+    const dk = (...a) => { try { return execFileSync('docker', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); } catch (e) { return `ERRO ${String(e.stderr || e.message).trim()}`; } };
+    const realAntes = dk('inspect', '-f', '{{.State.Running}} {{.Id}}', 'n8n');
+    const C = 'kc-teste-n8n';
+    dk('rm', '-f', C);
+    fs.writeFileSync(path.join(require('electron').app.getPath('userData'), 'servicos.json'), JSON.stringify({
+      'kc-teste-servico': {
+        container: C, imagem: 'n8nio/n8n', portas: ['5679:5678'], volumes: ['kc-teste-n8n-data:/home/node/.n8n'],
+        env: { WEBHOOK_URL: '{webhook_url}', KC_SEM_CAMPO: '{campo_que_nao_existe}' },
+        saude: 'http://localhost:5679/healthz/readiness', abrir: 'http://localhost:5679',
+        // Túnel falso (no lugar do ngrok): um node que responde como a API local do ngrok, na porta 4049.
+        auxiliares: [{
+          nome: 'tunel', comando: 'node',
+          args: ['-e', "require('http').createServer((q, s) => s.end(JSON.stringify({ tunnels: [{ public_url: 'https://' + process.argv[1] }] }))).listen(4049)", '{ngrok_dominio}'],
+          ativo: { url: 'http://127.0.0.1:4049/api/tunnels', contem: '{ngrok_dominio}' },
+        }],
+      },
+    }));
+    const rel = 'Projetos/zz-teste-servico.md';
+    const abs = path.join(VAULT, rel);
+    fs.writeFileSync(abs, '---\ntipo: projeto\nservico: kc-teste-servico\nwebhook_url: https://kc-teste.example/\nngrok_dominio: kc-teste-tunel.example\n---\n# zz-teste-servico\n');
+    const espaco = 'p:zz-teste-servico';
+    const servico = `${visivel}.querySelector('.barra .servico')`;
+    const estadoNaTela = () => js(`(${servico})?.className || ''`);
+    const esperarEstado = async (estado, segundos) => {
+      for (let i = 0; i < segundos * 2; i++) { if ((await estadoNaTela()).includes(estado)) return true; await esperar(500); }
+      return false;
+    };
+    try {
+      await esperar(2500); // o vigia do vault recarrega a lista de projetos
+      checar('projeto com servico: aparece', await abrirProjeto('zz-teste-servico'));
+      await esperar(2500);
+      checar('botão Iniciar no cabeçalho do espaço', (await js(`(${servico})?.querySelector('.botao-servico')?.textContent || ''`)) === '▶ Iniciar kc-teste-servico');
+      checar('estado parado (container ainda não existe)', await esperarEstado('parado', 15), await js(`(${servico})?.textContent`));
+
+      {
+        const n0 = navegadores.get(espaco);
+        let q = false;
+        for (let i = 0; i < 20 && !q; i++) { await esperar(500); q = Boolean(n0?.quadro); }
+        console.log(`[suite] (diagnóstico) espaço recém-aberto, antes do serviço: quadro ${q}, ws ${n0?.ws?.readyState}, naTela ${n0?.naTela}, alvo ${n0?.alvo?.url}`);
+      }
+      const t0 = Date.now();
+      await js(`(${servico}).querySelector('.botao-servico').click()`);
+      checar('ao clicar mostra "subindo"', await esperarEstado('subindo', 10), await estadoNaTela());
+      const subiu = await esperarEstado('rodando', 240);
+      checar('cria o container e espera o healthz', subiu, `${Math.round((Date.now() - t0) / 1000)}s ${await js(`(${servico})?.textContent`)}`);
+      const env = dk('inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', C);
+      checar('WEBHOOK_URL vem do frontmatter; {campo} vazio tira a variável', env.includes('WEBHOOK_URL=https://kc-teste.example/') && !env.includes('KC_SEM_CAMPO'));
+      checar('volume e porta do teste', dk('inspect', '-f', '{{range .Mounts}}{{.Name}}{{end}} {{json .HostConfig.PortBindings}}', C).startsWith('kc-teste-n8n-data {"5678/tcp":[{"HostIp":"","HostPort":"5679"}]}'));
+      checar('botão vira Parar', (await js(`(${servico}).querySelector('.botao-servico').textContent`)) === '■ Parar kc-teste-servico');
+      // Túnel (auxiliar) sobe junto e o canvas anota o processo que abriu
+      const processos = () => { try { return JSON.parse(fs.readFileSync(path.join(require('electron').app.getPath('userData'), 'servicos-processos.json'), 'utf8')); } catch { return {}; } };
+      const tunelNoAr = () => fetch('http://127.0.0.1:4049/api/tunnels', { signal: AbortSignal.timeout(1500) }).then((r) => r.text()).then((t) => t.includes('kc-teste-tunel.example')).catch(() => false);
+      const selo = () => js(`(${servico})?.querySelector('.auxiliar')?.className + ' ' + (${servico})?.querySelector('.auxiliar')?.title`);
+      checar('túnel sobe junto com o serviço', await tunelNoAr() && Boolean(processos()[`${espaco}|tunel`]), JSON.stringify(processos()));
+      checar('selo do túnel no ar (aberto pelo canvas)', /auxiliar ativo .*aberto pelo canvas/.test(await selo()), await selo());
+      checar('bolinha na barra lateral', await js(`Boolean([...document.querySelectorAll('.item-projeto')].find((x) => x.textContent.includes('zz-teste-servico'))?.querySelector('.bolinha-servico.rodando'))`));
+      const n = navegadores.get(espaco);
+      let aba = false;
+      for (let i = 0; i < 40 && !aba; i++) { await esperar(500); aba = /^http:\/\/localhost:5679/.test(n?.abas.get(n?.alvo?.id)?.url || ''); }
+      checar('abre o n8n na aba ativa do navegador do espaço', aba, (await abas(espaco)).join(' '));
+      let quadro = false;
+      for (let i = 0; i < 20 && !quadro; i++) { await esperar(500); quadro = Boolean(n.quadro); }
+      checar('a tela do n8n chega ao bloco (transmissão)', quadro && (await js(`${visivel}.querySelector('.bloco.navegador .tela img')?.naturalWidth || 0`)) > 0,
+        `quadro no main: ${Boolean(n.quadro)}, ws ${n.ws?.readyState}, alvo ${n.alvo?.url}, página ${JSON.stringify((await n.cdpPedir('Runtime.evaluate', { returnByValue: true, expression: 'JSON.stringify([location.href, document.visibilityState, document.title])' }))?.result?.value)}`);
+      await esperar(3000);
+      await print('suite-servico-rodando').catch((e) => console.log('[suite] print falhou:', e.message));
+
+      // Arrastar na tela do navegador: o movimento com o botão apertado chega à página como arrasto.
+      await n.cdpPedir('Page.navigate', { url: `data:text/html,${encodeURIComponent(`<body style="margin:0"><div id="c" style="position:absolute;left:100px;top:100px;width:120px;height:80px;background:red"></div><script>
+        let d = null; window.reg = [];
+        c.addEventListener('pointerdown', (e) => { d = { x: e.clientX - c.offsetLeft, y: e.clientY - c.offsetTop }; reg.push('down'); });
+        addEventListener('pointermove', (e) => { reg.push('move' + e.buttons); if (d && e.buttons & 1) { c.style.left = (e.clientX - d.x) + 'px'; c.style.top = (e.clientY - d.y) + 'px'; } });
+        addEventListener('pointerup', () => { d = null; reg.push('up'); });
+      </script>`)}` });
+      await esperar(2000);
+      const W = n.quadro?.deviceWidth || 1366;
+      const H = n.quadro?.deviceHeight || 768;
+      // Mesmo cálculo do bloco (img com object-fit: contain), ao contrário: ponto da página -> ponto da tela do canvas.
+      const evento = (tipo, px, py, buttons) => js(`(() => {
+        const tela = ${visivel}.querySelector('.bloco.navegador .tela'); const img = tela.querySelector('img');
+        const r = img.getBoundingClientRect(); const prop = img.naturalWidth / img.naturalHeight;
+        let w = r.width, h = r.height; if (w / h > prop) w = h * prop; else h = w / prop;
+        const x = r.left + (r.width - w) / 2 + (${px} / ${W}) * w, y = r.top + (r.height - h) / 2 + (${py} / ${H}) * h;
+        tela.dispatchEvent(new MouseEvent(${JSON.stringify(tipo)}, { clientX: x, clientY: y, button: 0, buttons: ${buttons}, detail: 1, bubbles: true }));
+      })()`);
+      // Pela ponte (o que o bloco manda ao main): mesmo arrasto, em frações da página.
+      const ponte = (tipo, px, py, botoes) => js(`window.canvas.navMouse(${JSON.stringify(espaco)}, { tipo: ${JSON.stringify(tipo)}, fx: ${px / W}, fy: ${py / H}, botao: ${JSON.stringify(tipo === 'mouseMoved' ? 'none' : 'left')}, botoes: ${botoes}, cliques: ${tipo === 'mouseMoved' ? 0 : 1} })`);
+      const nomes = { mousedown: 'mousePressed', mousemove: 'mouseMoved', mouseup: 'mouseReleased' };
+      const arrastar = async (via) => {
+        await n.cdpPedir('Runtime.evaluate', { expression: "c.style.left = '100px'; c.style.top = '100px'; reg.length = 0" });
+        const ev = via === 'tela' ? evento : (tipo, ...resto) => ponte(nomes[tipo], ...resto);
+        await ev('mousedown', 160, 140, 1);
+        for (let i = 1; i <= 6; i++) { await esperar(60); await ev('mousemove', 160 + i * 40, 140 + i * 20, 1); }
+        await esperar(60);
+        await ev('mouseup', 400, 260, 0);
+        await esperar(800);
+        const r = await n.cdpPedir('Runtime.evaluate', { returnByValue: true, expression: 'JSON.stringify({ left: c.offsetLeft, top: c.offsetTop, reg })' });
+        return JSON.parse(r?.result?.value || '{}');
+      };
+      const moveu = (a) => a.left > 250 && a.top > 180 && a.reg?.includes('move1');
+      const quadroNaTela = `${await js(`${visivel}.querySelector('.bloco.navegador .tela img')?.naturalWidth || 0`)} (main: quadro ${n.quadro?.deviceWidth}, naTela ${n.naTela}, visivel ${n.visivel}, blocos ${await tiposVisiveis()})`;
+      const pelaTela = await arrastar('tela');
+      checar('arrastar na tela do bloco do navegador move o elemento', moveu(pelaTela), `img ${quadroNaTela}px ${JSON.stringify(pelaTela).slice(0, 140)}`);
+      const pelaPonte = await arrastar('ponte');
+      checar('arrasto repassado ao Chrome com o botão apertado', moveu(pelaPonte), JSON.stringify(pelaPonte).slice(0, 140));
+
+      // Arrastar um nó no editor do n8n (o de teste): dono e fluxo criados pela API REST dele, login passado ao Chrome do espaço.
+      try {
+        const base = 'http://localhost:5679';
+        const setup = await fetch(`${base}/rest/owner/setup`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'kc@teste.local', firstName: 'KC', lastName: 'Teste', password: 'KcTeste123!x' }),
+        });
+        const cookie = (setup.headers.get('set-cookie') || '').match(/n8n-auth=([^;]+)/)?.[1];
+        if (!cookie) throw new Error(`setup ${setup.status} ${(await setup.text()).slice(0, 120)}`);
+        const wf = await (await fetch(`${base}/rest/workflows`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `n8n-auth=${cookie}` },
+          body: JSON.stringify({ name: 'kc arrastar', nodes: [{ id: 'a1', name: 'Gatilho', type: 'n8n-nodes-base.manualTrigger', typeVersion: 1, position: [300, 300], parameters: {} }], connections: {}, settings: {}, active: false }),
+        })).json();
+        const idWf = wf.data?.id || wf.id;
+        if (!idWf) throw new Error(`workflow ${JSON.stringify(wf).slice(0, 120)}`);
+        // Responde a pesquisa de boas-vindas (senão ela abre por cima do editor).
+        await fetch(`${base}/rest/me/survey`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `n8n-auth=${cookie}` }, body: JSON.stringify({ version: 'v4' }) }).catch(() => {});
+        await n.cdpPedir('Network.setCookie', { name: 'n8n-auth', value: cookie, url: base });
+        await n.cdpPedir('Page.navigate', { url: `${base}/workflow/${idWf}` });
+        await esperar(9000);
+        // Conta nova: o n8n abre um questionário por cima do editor. Fecha (Esc, e se não sair, tira da página).
+        for (const tipo of ['rawKeyDown', 'keyUp']) await n.cdpPedir('Input.dispatchKeyEvent', { type: tipo, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await esperar(1000);
+        await n.cdpPedir('Runtime.evaluate', { expression: `document.querySelectorAll('[role=dialog], .el-overlay, [class*="_overlay"]').forEach((d) => {
+          let e = d; while (e.parentElement && e.parentElement !== document.body) e = e.parentElement;
+          if (!e.querySelector?.('[data-test-id="canvas-node"]')) e.remove();
+        })` });
+        await esperar(500);
+        const caixa = async () => {
+          const r2 = await n.cdpPedir('Runtime.evaluate', { returnByValue: true, expression: `(() => { const e = document.querySelector('[data-test-id="canvas-node"]'); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()` });
+          return r2?.result?.value || null;
+        };
+        const antes = await caixa();
+        if (!antes) throw new Error('nó não encontrado no editor');
+        await evento('mousedown', antes.x, antes.y, 1);
+        for (let i = 1; i <= 8; i++) { await esperar(60); await evento('mousemove', antes.x + i * 25, antes.y + i * 12, 1); }
+        await esperar(60);
+        await evento('mouseup', antes.x + 200, antes.y + 96, 0);
+        await esperar(1000);
+        const depois = await caixa();
+        const sob = (await n.cdpPedir('Runtime.evaluate', { returnByValue: true, expression: `(() => { const e = document.elementFromPoint(${antes.x}, ${antes.y}); return e ? e.tagName + '.' + String(e.className?.baseVal ?? e.className).slice(0, 80) + ' / ' + (e.closest('[data-test-id]')?.getAttribute('data-test-id') || '') + ' | modal: ' + Boolean(document.querySelector('.el-overlay:not([style*="display: none"]), [role=dialog]')) : null; })()` }))?.result?.value;
+        const foto = await n.cdpPedir('Page.captureScreenshot', { format: 'png' });
+        if (foto?.data) fs.writeFileSync(path.join(process.env.KC_TESTE, 'suite-servico-n8n-pagina.png'), Buffer.from(foto.data, 'base64'));
+        checar('arrastar um nó no editor do n8n pela tela do bloco', depois && depois.x - antes.x > 120 && depois.y - antes.y > 50, `${JSON.stringify(antes)} -> ${JSON.stringify(depois)} | sob o mouse: ${sob}`);
+        await print('suite-servico-n8n-arrastado').catch(() => {});
+      } catch (e) {
+        checar('arrastar um nó no editor do n8n pela tela do bloco', false, e.message);
+      }
+
+      // 🌐 volta para o n8n (a aba ativa agora é outra página)
+      await js(`(${servico}).querySelector('.abrir-servico').click()`);
+      let voltou = false;
+      for (let i = 0; i < 20 && !voltou; i++) { await esperar(500); voltou = /^http:\/\/localhost:5679/.test(n.abas.get(n.alvo?.id)?.url || ''); }
+      checar('🌐 abre o n8n de novo no navegador do espaço', voltou, (await abas(espaco)).join(' '));
+
+      // Parar: docker stop (o container continua existindo, com o volume)
+      await js('window.confirm = () => true');
+      await js(`(${servico}).querySelector('.botao-servico').click()`);
+      checar('Parar deixa o estado parado', await esperarEstado('parado', 60), await estadoNaTela());
+      checar('container parado, não removido', dk('inspect', '-f', '{{.State.Running}}', C) === 'false');
+      checar('Parar fecha o túnel que o canvas abriu', !(await tunelNoAr()) && !processos()[`${espaco}|tunel`], JSON.stringify(processos()));
+
+      // Mudança feita fora do canvas aparece ao voltar ao espaço
+      dk('start', C);
+      await abrirProjeto('Geral');
+      await esperar(1500);
+      await abrirProjeto('zz-teste-servico');
+      checar('ao focar o espaço, vê o container ligado por fora', await esperarEstado('rodando', 120) || (await estadoNaTela()).includes('subindo'), await estadoNaTela());
+      let externo = null;
+      try {
+        await esperarEstado('rodando', 60);
+        await esperar(1000);
+        checar('túnel fora do ar aparece em vermelho', /auxiliar fora/.test(await selo()), await selo());
+        // Túnel aberto fora do canvas (como o ngrok aberto num terminal comum): o canvas não sobe outro nem fecha esse.
+        externo = require('http').createServer((q, r2) => r2.end(JSON.stringify({ tunnels: [{ public_url: 'https://kc-teste-tunel.example' }] }))).listen(4049);
+        await esperar(500);
+        await js(`window.canvas.servicoAuxiliares(${JSON.stringify(espaco)})`);
+        await esperar(1000);
+        checar('túnel de fora: não sobe outro', !processos()[`${espaco}|tunel`] && /auxiliar ativo .*fora do canvas/.test(await selo()), `${JSON.stringify(processos())} ${await selo()}`);
+        await js(`(${servico}).querySelector('.botao-servico').click()`);
+        await esperarEstado('parado', 60);
+        checar('Parar não fecha o túnel aberto fora do canvas', await tunelNoAr());
+      } finally {
+        externo?.close();
+      }
+      await print('suite-servico-fim').catch((e) => console.log('[suite] print falhou:', e.message));
+    } finally {
+      fs.rmSync(abs, { force: true });
+      try {
+        const pid = JSON.parse(fs.readFileSync(path.join(require('electron').app.getPath('userData'), 'servicos-processos.json'), 'utf8'))[`${espaco}|tunel`];
+        if (pid) process.kill(pid);
+      } catch {}
+      dk('rm', '-f', C);
+      dk('volume', 'rm', 'kc-teste-n8n-data');
+      const realDepois = dk('inspect', '-f', '{{.State.Running}} {{.Id}}', 'n8n');
+      checar('n8n de verdade intocado (mesmo container, mesmo estado)', realDepois === realAntes, `${realAntes.slice(0, 20)} -> ${realDepois.slice(0, 20)}`);
+    }
+  }
+
+  // Retomar a conversa (com o Claude de verdade): r1 conversa e fecha; r2 reabre e confere que é a mesma conversa.
+  if (fase === 'r1' || fase === 'r2') {
+    let t;
+    for (let i = 0; i < 60 && !t?.sessao; i++) { t = [...terminais.values()][0]; await esperar(1000); }
+    checar('claude pronto no terminal', Boolean(t?.sessao));
+    if (t?.sessao && fase === 'r1') {
+      await esperar(3000);
+      t.proc.write('Teste do canvas: memorize a palavra abacaxi-kc e responda apenas ok.');
+      await esperar(800);
+      t.proc.write('\r');
+      for (let i = 0; i < 60 && t.sessao.status !== 'busy'; i++) await esperar(500);
+      for (let i = 0; i < 120 && t.sessao.status !== 'idle'; i++) await esperar(1000);
+      fs.writeFileSync(path.join(require('os').tmpdir(), 'kc-teste-sessao.txt'), t.sessao.sessionId);
+      await esperar(2500); // layout gravado com o sessionId
+      checar('sessão anotada', Boolean(t.sessao.sessionId), t.sessao.sessionId);
+      // Custo e tokens chegam da barra de status (status.js) e aparecem no bloco
+      for (let i = 0; i < 15 && !t.uso?.custo; i++) await esperar(1000);
+      const noBloco = String(await js(`${visivel}.querySelector('.react-flow__node-terminal .cabecalho .uso')?.textContent || ''`));
+      checar('custo e contexto da sessão no bloco', t.uso?.custo > 0 && /\$\d/.test(noBloco) && noBloco.includes('ctx'), `${JSON.stringify(t.uso)} | ${noBloco}`);
+      const naBarra = String(await js(`document.querySelector('.item-projeto.ativo .custo-projeto')?.textContent || ''`));
+      checar('custo total do projeto na barra', /\$\d/.test(naBarra), naBarra);
+    }
+    if (t?.sessao && fase === 'r2') {
+      await esperar(5000);
+      const antes = fs.readFileSync(path.join(require('os').tmpdir(), 'kc-teste-sessao.txt'), 'utf8');
+      const tela = String(await js(`${visivel}.querySelector('.react-flow__node-terminal .xterm-rows')?.textContent || ''`));
+      checar('terminal reabriu com a conversa anterior', tela.includes('abacaxi-kc'));
+      checar('mesma conversa (sessionId)', t.sessao.sessionId === antes, `${antes} -> ${t.sessao.sessionId}`);
+      await print('suite-r2-retomada');
+    }
+  }
+
+  const falhas = resultados.filter((r) => !r.ok);
+  console.log(`[suite] fase ${fase}: ${resultados.length - falhas.length}/${resultados.length} ok${falhas.length ? ` — falharam: ${falhas.map((f) => f.nome).join('; ')}` : ''}`);
+};
