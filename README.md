@@ -24,6 +24,10 @@ npm start   # build (esbuild) + electron
 
 Feito para Windows. Os caminhos da Katarina (`C:\Users\User\Katarina`) e do vault estão fixos no código, ajuste para a sua máquina.
 
+## Contribuir
+
+Commits no padrão [Conventional Commits](https://www.conventionalcommits.org/pt-br/) (`feat`, `fix`, `docs`…), uma branch e uma PR por mudança. Detalhes em [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Testes
 
 Bateria em modo isolado (outras portas, outro perfil do Chrome, dados em pasta temporária):
