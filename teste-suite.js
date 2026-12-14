@@ -18,6 +18,14 @@ module.exports = async function suite(fase, c) {
   const clicar = (seletor, texto) => js(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(seletor)})].find((x) => x.textContent.includes(${JSON.stringify(texto)})); if (b) b.click(); return Boolean(b); })()`);
   const abaLateral = (nome) => clicar('.abas-lateral button', nome);
   const abrirProjeto = async (nome) => { await abaLateral('Projetos'); await esperar(300); return clicar('.item-projeto', nome); };
+  // Abre o menu ☰ do projeto e clica na opção (as opções começam pelo rótulo)
+  const opcaoDoMenu = async (nome, rotulo) => {
+    const linha = `[...document.querySelectorAll('.linha-projeto')].find((x) => x.querySelector('.nome')?.textContent === ${JSON.stringify(nome)})`;
+    if (!(await js(`Boolean(${linha})`))) return false;
+    await js(`${linha}.querySelector('.menu-projeto').click()`);
+    await esperar(300);
+    return js(`(() => { const b = [...document.querySelectorAll('.opcoes-projeto button')].find((x) => x.textContent.startsWith(${JSON.stringify(rotulo)})); if (b) b.click(); return Boolean(b); })()`);
+  };
   const tiposVisiveis = () => js(`[...${visivel}.querySelectorAll('.react-flow__node')].map((n) => [...n.classList].find((c) => c.startsWith('react-flow__node-')).replace('react-flow__node-', '')).sort().join(',')`);
   const terminaisVisiveis = () => js(`[...${visivel}.querySelectorAll('.react-flow__node-terminal')].map((n) => n.getAttribute('data-id'))`);
   // Abas do Chrome de um espaço (cada espaço tem o seu).
@@ -202,11 +210,11 @@ module.exports = async function suite(fase, c) {
     await abrirProjeto('Geral'); // o Geral monta agora (e sobe a sessão dele)
     await esperar(1500);
     const antes = terminais.size;
-    await js(`[...document.querySelectorAll('.item-projeto')].find((x) => x.textContent.includes('GarimpaTech'))?.querySelector('.fechar-projeto')?.click()`);
+    await opcaoDoMenu('GarimpaTech', 'Fechar projeto');
     await esperar(2500);
     checar('fechar projeto para as sessões dele', terminais.size === antes - 2, `${antes} -> ${terminais.size}`);
     checar('fechar projeto fecha o Chrome dele', !navegadores.has('p:GarimpaTech'));
-    checar('projeto fechado sai da lista de abertos', !(await js(`[...document.querySelectorAll('.item-projeto')].find((x) => x.textContent.includes('GarimpaTech'))?.querySelector('.fechar-projeto') ? 'sim' : ''`)));
+    checar('projeto fechado sai da lista de abertos', !(await js(`[...document.querySelectorAll('.item-projeto.aberto')].some((x) => x.textContent.includes('GarimpaTech')) ? 'sim' : ''`)));
     await abrirProjeto('GarimpaTech');
     await esperar(4000);
     const tipos = await tiposVisiveis();
@@ -717,7 +725,30 @@ module.exports = async function suite(fase, c) {
     checar('Cancelar fecha o formulário', !(await temForm()));
 
     await js('window.confirm = () => true'); // o remover pergunta antes
-    const achou = await js(`(() => { const i = [...document.querySelectorAll('.item-projeto')].find((x) => x.querySelector('.nome')?.textContent === ${JSON.stringify(nome)}); i?.querySelector('.remover-projeto')?.click(); return Boolean(i); })()`);
+    // Menu ☰: abre, fecha com Esc e com clique fora, e mostra "Fechar projeto" só para projeto aberto
+    const linha = `[...document.querySelectorAll('.linha-projeto')].find((x) => x.querySelector('.nome')?.textContent === ${JSON.stringify(nome)})`;
+    await abrirProjeto('Geral');
+    await esperar(800);
+    await opcaoDoMenu(nome, 'Fechar projeto');
+    await esperar(1000);
+    await js(`${linha}?.querySelector('.menu-projeto')?.click()`);
+    await esperar(300);
+    const opcoes = await js(`[...(${linha}?.querySelectorAll('.opcoes-projeto button') || [])].map((b) => b.firstChild.textContent)`);
+    checar('menu ☰ de projeto fechado: sem "Fechar projeto"', JSON.stringify(opcoes) === JSON.stringify(['Abrir nota no Obsidian', 'Remover do canvas']), JSON.stringify(opcoes));
+    await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await esperar(300);
+    checar('Esc fecha o menu', !(await js(`Boolean(document.querySelector('.opcoes-projeto'))`)));
+    await abrirProjeto(nome);
+    await esperar(1500);
+    await js(`${linha}?.querySelector('.menu-projeto')?.click()`);
+    await esperar(300);
+    const opcoesAberto = await js(`[...(${linha}?.querySelectorAll('.opcoes-projeto button') || [])].map((b) => b.firstChild.textContent)`);
+    checar('menu ☰ de projeto aberto: com "Fechar projeto"', JSON.stringify(opcoesAberto) === JSON.stringify(['Fechar projeto', 'Abrir nota no Obsidian', 'Remover do canvas']), JSON.stringify(opcoesAberto));
+    await print('projetos-menu');
+    await js(`document.querySelector('.area')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+    await esperar(300);
+    checar('clique fora fecha o menu', !(await js(`Boolean(document.querySelector('.opcoes-projeto'))`)));
+    const achou = await opcaoDoMenu(nome, 'Remover do canvas');
     await esperar(1500);
     checar('remover tira o projeto da lista', achou && !(await nomes()).includes(nome));
     checar('a nota continua no vault', fs.existsSync(nota));

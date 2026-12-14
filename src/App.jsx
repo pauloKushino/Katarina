@@ -17,9 +17,9 @@ import { Espaco, TIPO_ARRASTO_TAREFA } from './espaco.jsx';
 
 const GERAL = { id: 'geral', nome: 'Geral', pasta: null, nota: null, tag: null };
 
-const Lixeira = () => (
-  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 7v4M9.2 7v4" />
+const Hamburguer = () => (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+    <path d="M3 4.5h10M3 8h10M3 11.5h10" />
   </svg>
 );
 
@@ -248,35 +248,62 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
     carregarTarefas();
   };
 
+  // Menu (☰) de cada projeto: fecha ao clicar fora ou com Esc.
+  const [menu, setMenu] = useState(null);
+  useEffect(() => {
+    if (!menu) return undefined;
+    const fora = (e) => { if (!e.target.closest('.caixa-menu-projeto')) setMenu(null); };
+    const esc = (e) => { if (e.key === 'Escape') setMenu(null); };
+    document.addEventListener('mousedown', fora);
+    document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', fora); document.removeEventListener('keydown', esc); };
+  }, [menu]);
+  const opcao = (fazer) => () => { setMenu(null); fazer(); };
+
   const filtrar = (lista) => (soDoProjeto && infoAtivo?.nota ? lista.filter((t) => daTarefaDoProjeto(t, infoAtivo)) : lista);
   const itemProjeto = (p) => (
-    <button key={p.id} className={`item-projeto ${p.id === ativo ? 'ativo' : ''}`} onClick={() => aoAbrir(p)}>
+    <div key={p.id} className="linha-projeto">
+    <button className={`item-projeto ${p.id === ativo ? 'ativo' : ''} ${abertos.includes(p.id) ? 'aberto' : ''}`} onClick={() => aoAbrir(p)}>
       <span className="nome">{p.nome}</span>
       {custoPorEspaco[p.id] > 0 && <span className="custo-projeto" title="custo das sessões abertas neste projeto">{formatarCusto(custoPorEspaco[p.id])}</span>}
       {esperandoPorEspaco[p.id] > 0 && <span className="selo-espera" title="sessões esperando você">{esperandoPorEspaco[p.id]}</span>}
       {p.servico && servicos[p.id] && <span className={`bolinha-servico ${servicos[p.id].replace(' ', '-')}`} title={`${p.servico}: ${servicos[p.id]}`} />}
-      {p.id !== 'geral' && abertos.includes(p.id) && (
-        <span
-          className="fechar-projeto"
-          role="button"
-          title="Fechar o projeto: para as sessões e o navegador dele (as conversas e as abas voltam quando você abrir de novo)"
-          onClick={(e) => { e.stopPropagation(); aoFechar(p); }}
-        >×</span>
-      )}
-      {p.id !== 'geral' && (
-        <span
-          className="remover-projeto"
-          role="button"
-          title="Remover do canvas (a nota continua no vault; dá para restaurar em Removidos)"
-          onClick={(e) => { e.stopPropagation(); aoRemover(p); }}
-        ><Lixeira /></span>
-      )}
       <span className={`meta ${p.pastaExiste === false ? 'erro' : ''}`}>
         {p.id === 'geral' ? 'pasta da Katarina'
           : p.pastaExiste === false ? `pasta não encontrada: ${p.pasta}`
           : p.pasta ? `${p.pasta.split(/[\\/]/).pop()} · ${haQuanto(p.ultimaSessao) || 'sem sessão'}` : 'só a nota'}
       </span>
     </button>
+    {p.id !== 'geral' && (
+      <div className="caixa-menu-projeto">
+        <button
+          className={`menu-projeto ${menu === p.id ? 'aberto' : ''}`}
+          title="Opções do projeto"
+          aria-haspopup="menu"
+          aria-expanded={menu === p.id}
+          onClick={() => setMenu(menu === p.id ? null : p.id)}
+        ><Hamburguer /></button>
+        {menu === p.id && (
+          <div className="opcoes-projeto" role="menu">
+            {abertos.includes(p.id) && (
+              <button role="menuitem" onClick={opcao(() => aoFechar(p))}>
+                Fechar projeto<small>as sessões param e voltam ao reabrir</small>
+              </button>
+            )}
+            {p.nota && (
+              <button role="menuitem" onClick={opcao(() => api.notaNoObsidian(p.nota))}>
+                Abrir nota no Obsidian<small>{p.nota.replace(/\.md$/, '')}</small>
+              </button>
+            )}
+            <div className="separador-menu" />
+            <button role="menuitem" className="perigo" onClick={opcao(() => aoRemover(p))}>
+              Remover do canvas<small>a nota fica no vault; volta por Removidos</small>
+            </button>
+          </div>
+        )}
+      </div>
+    )}
+    </div>
   );
 
   return (

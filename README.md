@@ -6,7 +6,7 @@ Faz parte da **Katarina**, uma assistente que roda no Claude Code e usa um vault
 
 ## O que tem
 
-- **Espaços por projeto**: a barra lateral lista os projetos do vault (`Projetos/`); cada um abre um canvas com o layout salvo. "+ Novo projeto" cria a nota do projeto (nome, pasta do código, tag); a lixeira tira o projeto do canvas sem apagar a nota (volta por "Removidos").
+- **Espaços por projeto**: a barra lateral lista os projetos do vault (`Projetos/`); cada um abre um canvas com o layout salvo. "+ Novo projeto" cria a nota do projeto (nome, pasta do código, tag); o menu ☰ de cada projeto fecha o projeto, abre a nota no Obsidian ou tira o projeto do canvas sem apagar a nota (volta por "Removidos").
 - **Terminais reais** (node-pty + xterm) rodando o Claude Code, com custo/tokens da sessão e aviso quando a sessão precisa de você.
 - **Subagentes ao vivo**, ligados por seta à sessão que os abriu.
 - **Navegador** (Chrome por CDP) com perfil próprio por projeto.
