@@ -1,5 +1,5 @@
 // Processo principal: janela, terminais reais (node-pty) e observação das sessões do Claude Code.
-const { app, BrowserWindow, ipcMain, shell, Notification, clipboard, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Notification, clipboard, nativeTheme, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -1147,6 +1147,7 @@ function ultimaSessaoNaPasta(pasta) {
 ipcMain.handle('projetos:listar', () => listarProjetos());
 async function listarProjetos() {
   const { vault } = await katarina();
+  const ocultos = lerOcultos();
   const porProjeto = new Map();
   for (const abs of vault.listarNotas('Projetos')) {
     const caminho = vault.relativo(abs);
@@ -1174,6 +1175,7 @@ async function listarProjetos() {
       nota: (principal || notas[0]).caminho,
       notas: notas.map((n) => n.caminho),
       ultimaSessao: pasta ? ultimaSessaoNaPasta(pasta) : null,
+      oculto: ocultos.includes(projeto),
       editada: Math.max(...notas.map((n) => n.editada)),
     };
   });
@@ -1181,6 +1183,45 @@ async function listarProjetos() {
   lista.sort((a, b) => (b.ultimaSessao || 0) - (a.ultimaSessao || 0) || b.editada - a.editada);
   return lista;
 }
+
+// Projetos removidos do canvas: só saem da lista; as notas ficam no vault (o canvas nunca apaga nota).
+const arquivoOcultos = () => path.join(app.getPath('userData'), 'projetos-ocultos.json');
+function lerOcultos() {
+  try { return JSON.parse(fs.readFileSync(arquivoOcultos(), 'utf8')); } catch { return []; }
+}
+function gravarOcultos(lista) {
+  fs.writeFileSync(arquivoOcultos(), JSON.stringify([...new Set(lista)], null, 2));
+}
+ipcMain.handle('projeto:ocultar', (_e, nome) => { gravarOcultos([...lerOcultos(), String(nome)]); return { ok: true }; });
+ipcMain.handle('projeto:mostrar', (_e, nome) => { gravarOcultos(lerOcultos().filter((n) => n !== nome)); return { ok: true }; });
+
+ipcMain.handle('projeto:escolher-pasta', async () => {
+  const r = await dialog.showOpenDialog(janela, { title: 'Pasta do código do projeto', properties: ['openDirectory'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+
+// Projeto novo pelo canvas: cria a nota principal em Projetos/, no mesmo formato das que já existem.
+// Nunca sobrescreve: nome de projeto (ou nota) que já existe volta como erro.
+ipcMain.handle('projeto:criar', async (_e, dados) => {
+  const { vault } = await katarina();
+  if (!String(dados?.nome || '').trim()) return { erro: 'Dê um nome ao projeto.' };
+  // " - " separa o projeto do resto do nome da nota ("GarimpaTech - regras…"): no nome do projeto vira travessão.
+  const nome = vault.nomeSeguro(String(dados.nome)).replace(/ - /g, ' – ');
+  const existente = (await listarProjetos()).find((p) => p.nome.toLowerCase() === nome.toLowerCase());
+  if (existente) return { erro: existente.oculto ? `"${existente.nome}" já existe e foi removido do canvas: restaure em "Removidos".` : `Já existe um projeto "${existente.nome}".` };
+  const pasta = String(dados.pasta || '').trim();
+  if (pasta && !(fs.existsSync(pasta) && fs.statSync(pasta).isDirectory())) return { erro: `Pasta não encontrada: ${pasta}` };
+  const tag = String(dados.tag || '').replace(/^#/, '').toLowerCase().replace(/[^a-z0-9_-]/g, '') || semAcento(nome).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const frontmatter = ['---', 'tipo: projeto', `projeto: ${nome}`, ...(pasta ? [`pasta: ${path.resolve(pasta)}`] : []), `tag: ${tag}`, '---'];
+  const corpo = `${frontmatter.join('\n')}\n# ${nome}\n\nNota principal do projeto, criada pelo [[Katarina Canvas]]. Tarefas com \`#${tag}\` aparecem no espaço dele.\n`;
+  try {
+    vault.escreverNota(`Projetos/${nome}`, corpo, 'criar');
+  } catch (e) {
+    return { erro: e.message };
+  }
+  gravarOcultos(lerOcultos().filter((n) => n !== nome));
+  return { ok: true, id: `p:${nome}` };
+});
 
 ipcMain.handle('tarefas:listar', async () => {
   const { tarefas } = await katarina();

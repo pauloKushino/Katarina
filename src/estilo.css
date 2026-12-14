@@ -247,3 +247,38 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #0f11
 /* O terminal fica escuro nos dois modos (o xterm usa a mesma cor). */
 .corpo-terminal { background: var(--kc-terminal); }
 .botao-modo { margin-left: auto; width: 30px; padding: 0; justify-content: center; font-size: 15px; }
+
+/* Projetos: novo, remover do canvas e restaurar */
+.botao-novo-projeto { display: flex; align-items: center; justify-content: center; width: 100%; height: 32px; margin-bottom: 8px; box-sizing: border-box; background: none; border: 1px dashed var(--color-border-emphasized); border-radius: 8px; color: var(--color-text-secondary); font: 500 13px/1 var(--font-family-body); cursor: pointer; transition: background .12s, color .12s, border-color .12s; }
+.botao-novo-projeto:hover { background: var(--color-accent-muted); border-color: var(--color-accent); color: var(--color-text-primary); }
+.item-projeto .remover-projeto { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--color-text-secondary); opacity: 0; transition: opacity .12s, background .12s, color .12s; }
+.item-projeto:hover .remover-projeto, .item-projeto .remover-projeto:focus-visible { opacity: 1; }
+.item-projeto .remover-projeto:hover { color: var(--color-text-error); background: var(--color-background-red); }
+.removidos { margin-top: 10px; border-top: 1px solid var(--color-border); padding-top: 6px; }
+.removidos summary { cursor: pointer; padding: 6px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--color-text-secondary); list-style: none; }
+.removidos summary::before { content: '▸ '; }
+.removidos[open] summary::before { content: '▾ '; }
+.item-removido { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; font-size: 12px; color: var(--color-text-secondary); }
+.item-removido span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-removido button { height: 24px; padding: 0 10px; background: none; border: 1px solid var(--color-border); border-radius: 6px; color: var(--color-text-primary); font: 500 11px/1 var(--font-family-body); cursor: pointer; }
+.item-removido button:hover { background: var(--color-background-muted); border-color: var(--color-accent); }
+
+/* Formulário (projeto novo) no mesmo balão da busca */
+.paleta.formulario { align-self: flex-start; width: min(480px, 92vw); padding: 18px 20px; gap: 14px; overflow: visible; }
+.titulo-formulario { font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.formulario label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 500; color: var(--color-text-secondary); }
+.formulario label small { font-weight: 400; opacity: .8; }
+.formulario input { height: 34px; box-sizing: border-box; padding: 0 10px; background: var(--color-background-card); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: 8px; font: 13px/1 var(--font-family-body); outline: none; transition: border-color .12s, box-shadow .12s; }
+.paleta.formulario input { border-bottom: 1px solid var(--color-border); padding: 0 10px; font-size: 13px; }
+.formulario input:focus { border-color: var(--color-accent); box-shadow: 0 0 0 3px var(--color-accent-muted); }
+.linha-pasta { display: flex; gap: 6px; }
+.linha-pasta input { flex: 1; min-width: 0; font-family: var(--font-family-code); font-size: 12px; }
+.formulario button { height: 34px; padding: 0 14px; box-sizing: border-box; border-radius: 8px; font: 500 13px/1 var(--font-family-body); cursor: pointer; white-space: nowrap; transition: background .12s, border-color .12s, filter .12s; }
+.formulario button.secundario { background: var(--color-background-card); color: var(--color-text-primary); border: 1px solid var(--color-border); }
+.formulario button.secundario:hover { background: var(--color-background-muted); border-color: var(--color-border-emphasized); }
+.formulario button.primario { background: var(--color-accent); color: var(--color-background-card); border: 1px solid var(--color-accent); font-weight: 600; }
+.formulario button.primario:hover:not(:disabled) { filter: brightness(1.1); }
+.formulario button:disabled { opacity: .5; cursor: default; }
+.botoes-formulario { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.dica-formulario { margin-right: auto; font-size: 11px; color: var(--color-text-secondary); }
+.erro-formulario { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--color-background-red); color: var(--color-text-error); font-size: 12px; }

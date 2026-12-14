@@ -670,6 +670,73 @@ module.exports = async function suite(fase, c) {
     }
   }
 
+  if (fase === 'projetos') {
+    // Projeto novo pelo formulário, remover do canvas (a nota fica no vault) e restaurar.
+    // No fim apaga só a nota que o próprio teste criou.
+    const nome = 'zz Projeto KC';
+    const nota = path.join(VAULT, 'Projetos', `${nome}.md`);
+    try { fs.unlinkSync(nota); } catch {}
+    const pasta = fs.mkdtempSync(path.join(require('os').tmpdir(), 'kc-projeto-'));
+    const preencher = (campo, valor) => js(`(() => { const i = document.querySelector('.formulario input[name=${campo}]'); if (!i) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(valor)}); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    const enviarForm = () => js(`(() => { const f = document.querySelector('.formulario'); if (f) f.requestSubmit(); return Boolean(f); })()`);
+    const temForm = () => js(`Boolean(document.querySelector('.formulario'))`);
+    const erroForm = async () => String(await js(`document.querySelector('.erro-formulario')?.textContent || ''`));
+    const nomes = async () => (await js(`[...document.querySelectorAll('.item-projeto .nome')].map((x) => x.textContent)`)) || [];
+    const nomeEspaco = () => js(`${visivel}?.querySelector('.nome-espaco')?.textContent || ''`);
+
+    await abaLateral('Projetos');
+    await esperar(300);
+    checar('+ Novo projeto abre o formulário', (await clicar('.botao-novo-projeto', 'Novo projeto')) && (await esperar(300), await temForm()));
+    await preencher('nome', nome);
+    await preencher('pasta', 'C:\\pasta-que-nao-existe-kc');
+    await enviarForm();
+    await esperar(800);
+    const erro1 = await erroForm();
+    checar('pasta inexistente dá erro e não cria a nota', erro1.includes('Pasta não encontrada') && !fs.existsSync(nota), erro1);
+
+    await preencher('pasta', pasta);
+    await enviarForm();
+    await esperar(2500);
+    const texto = fs.existsSync(nota) ? fs.readFileSync(nota, 'utf8') : '';
+    checar('nota criada em Projetos/ com pasta e tag', texto.includes('tipo: projeto') && texto.includes(`pasta: ${pasta}`) && texto.includes('tag: zzprojetokc'), texto.slice(0, 160));
+    checar('formulário fecha depois de criar', !(await temForm()));
+    checar('projeto novo na lista', (await nomes()).includes(nome));
+    checar('espaço do projeto novo abre', (await nomeEspaco()) === nome, await nomeEspaco());
+    await print('projetos-1-criado');
+
+    await clicar('.botao-novo-projeto', 'Novo projeto');
+    await esperar(300);
+    await preencher('nome', nome.toUpperCase());
+    await enviarForm();
+    await esperar(800);
+    const erro2 = await erroForm();
+    checar('nome repetido dá erro', erro2.includes('Já existe'), erro2);
+    await print('projetos-2-formulario');
+    await clicar('.formulario button', 'Cancelar');
+    await esperar(300);
+    checar('Cancelar fecha o formulário', !(await temForm()));
+
+    await js('window.confirm = () => true'); // o remover pergunta antes
+    const achou = await js(`(() => { const i = [...document.querySelectorAll('.item-projeto')].find((x) => x.querySelector('.nome')?.textContent === ${JSON.stringify(nome)}); i?.querySelector('.remover-projeto')?.click(); return Boolean(i); })()`);
+    await esperar(1500);
+    checar('remover tira o projeto da lista', achou && !(await nomes()).includes(nome));
+    checar('a nota continua no vault', fs.existsSync(nota));
+    checar('espaço volta para o Geral', (await nomeEspaco()) === 'Geral', await nomeEspaco());
+    const removidos = await js(`(() => { const d = document.querySelector('.removidos'); if (d) d.open = true; return [...document.querySelectorAll('.item-removido span')].map((x) => x.textContent); })()`);
+    checar('aparece em Removidos', (removidos || []).includes(nome), JSON.stringify(removidos));
+    await esperar(300);
+    await print('projetos-3-removido');
+
+    await js(`[...document.querySelectorAll('.item-removido')].find((x) => x.querySelector('span')?.textContent === ${JSON.stringify(nome)})?.querySelector('button')?.click()`);
+    await esperar(1500);
+    checar('restaurar devolve o projeto à lista', (await nomes()).includes(nome));
+
+    fs.unlinkSync(nota);
+    fs.rmSync(pasta, { recursive: true, force: true });
+    await esperar(2500);
+    checar('nota do teste apagada some da lista', !(await nomes()).includes(nome));
+  }
+
   if (fase === 'layout') {
     // Responsividade: clica em cada controle da barra, da lateral e dos blocos, nos dois modos e em larguras
     // diferentes, e confere que nada muda de tamanho, vaza da barra ou corta texto. KC_LAYOUT_VOLTAS repete.

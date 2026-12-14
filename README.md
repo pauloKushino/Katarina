@@ -6,7 +6,7 @@ Faz parte da **Katarina**, uma assistente que roda no Claude Code e usa um vault
 
 ## O que tem
 
-- **Espaços por projeto**: a barra lateral lista os projetos do vault (`Projetos/`); cada um abre um canvas com o layout salvo.
+- **Espaços por projeto**: a barra lateral lista os projetos do vault (`Projetos/`); cada um abre um canvas com o layout salvo. "+ Novo projeto" cria a nota do projeto (nome, pasta do código, tag); a lixeira tira o projeto do canvas sem apagar a nota (volta por "Removidos").
 - **Terminais reais** (node-pty + xterm) rodando o Claude Code, com custo/tokens da sessão e aviso quando a sessão precisa de você.
 - **Subagentes ao vivo**, ligados por seta à sessão que os abriu.
 - **Navegador** (Chrome por CDP) com perfil próprio por projeto.
@@ -32,5 +32,7 @@ Bateria em modo isolado (outras portas, outro perfil do Chrome, dados em pasta t
 KC_TESTE=<pasta-prints> KC_TESTE_SEM_CLAUDE=1 KC_TESTE_SUITE=1 KC_TESTE_LIMPAR=1 npx electron .
 KC_TESTE=<pasta-prints> KC_TESTE_SEM_CLAUDE=1 KC_TESTE_SUITE=2 npx electron .
 ```
+
+Outras fases: `KC_TESTE_SUITE=layout` (clica em tudo nos dois modos e larguras e mede tamanhos; `KC_LAYOUT_VOLTAS=n` repete) e `KC_TESTE_SUITE=projetos` (criar, remover e restaurar projeto).
 
 `KC_TEMA=light|dark` força o modo de cor.

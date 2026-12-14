@@ -17,6 +17,12 @@ import { Espaco, TIPO_ARRASTO_TAREFA } from './espaco.jsx';
 
 const GERAL = { id: 'geral', nome: 'Geral', pasta: null, nota: null, tag: null };
 
+const Lixeira = () => (
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 7v4M9.2 7v4" />
+  </svg>
+);
+
 // Tema: Matcha no modo claro e Stone no escuro. Por padrão segue o Windows.
 const MODOS = { sistema: 'Sistema', claro: 'Claro', escuro: 'Escuro' };
 const PROXIMO_MODO = { sistema: 'claro', claro: 'escuro', escuro: 'sistema' };
@@ -99,6 +105,64 @@ function ItemTarefa({ t, aoConcluir }) {
   );
 }
 
+// ---------- Projeto novo ----------
+// Cria a nota principal em Projetos/ (nome, pasta do código e tag das tarefas) e abre o espaço dele.
+
+function NovoProjeto({ aoFechar, aoCriar }) {
+  const [nome, setNome] = useState('');
+  const [pasta, setPasta] = useState('');
+  const [tag, setTag] = useState('');
+  const [erro, setErro] = useState(null);
+  const [criando, setCriando] = useState(false);
+  const tagPadrao = semAcentoMin(nome).replace(/[^a-z0-9]/g, '');
+
+  const escolherPasta = async () => {
+    const p = await api.projetoEscolherPasta();
+    if (!p) return;
+    setPasta(p);
+    if (!nome.trim()) setNome(p.split(/[\\/]/).pop());
+  };
+  const criar = async () => {
+    setCriando(true);
+    const r = await aoCriar({ nome, pasta, tag });
+    setCriando(false);
+    if (r?.erro) setErro(r.erro);
+  };
+
+  return (
+    <div className="fundo-paleta" onMouseDown={(e) => { if (e.target === e.currentTarget) aoFechar(); }}>
+      <form
+        className="paleta formulario"
+        onSubmit={(e) => { e.preventDefault(); criar(); }}
+        onKeyDown={(e) => { if (e.key === 'Escape') aoFechar(); }}
+      >
+        <div className="titulo-formulario">Novo projeto</div>
+        <label>
+          <span>Nome</span>
+          <input name="nome" autoFocus value={nome} onChange={(e) => { setNome(e.target.value); setErro(null); }} placeholder="Ex.: Site da padaria" />
+        </label>
+        <label>
+          <span>Pasta do código <small>(opcional)</small></span>
+          <div className="linha-pasta">
+            <input name="pasta" value={pasta} onChange={(e) => { setPasta(e.target.value); setErro(null); }} placeholder="C:\caminho\do\projeto" />
+            <button type="button" className="secundario" onClick={escolherPasta}>Escolher…</button>
+          </div>
+        </label>
+        <label>
+          <span>Tag das tarefas <small>(opcional)</small></span>
+          <input name="tag" value={tag} onChange={(e) => setTag(e.target.value)} placeholder={tagPadrao ? `#${tagPadrao}` : '#tag'} />
+        </label>
+        {erro && <p className="erro-formulario">{erro}</p>}
+        <div className="botoes-formulario">
+          <span className="dica-formulario">A nota vai para Projetos/ no vault.</span>
+          <button type="button" className="secundario" onClick={aoFechar}>Cancelar</button>
+          <button type="submit" className="primario" disabled={criando || !nome.trim()}>{criando ? 'Criando…' : 'Criar projeto'}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 // ---------- Busca (Ctrl+K) ----------
 // Projetos e tarefas (na hora) + notas do vault e conversas antigas (busca no índice da Katarina, com uma pausa
 // curta depois da digitação). Setas escolhem, Enter abre, Esc fecha.
@@ -166,7 +230,7 @@ function Paleta({ projetos, aoFechar, aoEscolher }) {
   );
 }
 
-function BarraLateral({ projetos, ativo, abertos, infoAtivo, esperandoPorEspaco, totalEsperando, custoPorEspaco, servicos, aoAbrir, aoFechar, aoBuscar, modo }) {
+function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoPorEspaco, totalEsperando, custoPorEspaco, servicos, aoAbrir, aoFechar, aoBuscar, aoNovo, aoRemover, aoRestaurar, modo }) {
   const [aba, setAba] = useState('projetos');
   const [tarefas, setTarefas] = useState(null);
   const [soDoProjeto, setSoDoProjeto] = useState(true);
@@ -199,6 +263,14 @@ function BarraLateral({ projetos, ativo, abertos, infoAtivo, esperandoPorEspaco,
           onClick={(e) => { e.stopPropagation(); aoFechar(p); }}
         >×</span>
       )}
+      {p.id !== 'geral' && (
+        <span
+          className="remover-projeto"
+          role="button"
+          title="Remover do canvas (a nota continua no vault; dá para restaurar em Removidos)"
+          onClick={(e) => { e.stopPropagation(); aoRemover(p); }}
+        ><Lixeira /></span>
+      )}
       <span className={`meta ${p.pastaExiste === false ? 'erro' : ''}`}>
         {p.id === 'geral' ? 'pasta da Katarina'
           : p.pastaExiste === false ? `pasta não encontrada: ${p.pasta}`
@@ -227,9 +299,20 @@ function BarraLateral({ projetos, ativo, abertos, infoAtivo, esperandoPorEspaco,
       <div className="conteudo-lateral">
         {aba === 'projetos' && (
           <>
+            <button className="botao-novo-projeto" onClick={aoNovo}>+ Novo projeto</button>
             {itemProjeto(GERAL)}
             {projetos.map(itemProjeto)}
-            <p className="dica">Para abrir o código de um projeto, ponha <code>pasta: C:\caminho</code> no frontmatter da nota dele em <code>Projetos/</code>.</p>
+            {ocultos.length > 0 && (
+              <details className="removidos">
+                <summary>Removidos do canvas ({ocultos.length})</summary>
+                {ocultos.map((p) => (
+                  <div key={p.id} className="item-removido">
+                    <span>{p.nome}</span>
+                    <button onClick={() => aoRestaurar(p)}>Restaurar</button>
+                  </div>
+                ))}
+              </details>
+            )}
           </>
         )}
         {aba === 'tarefas' && (
@@ -269,6 +352,7 @@ function App() {
   const [custos, setCustos] = useState({}); // id do terminal -> custo da sessão (US$)
   const [terminais, setTerminais] = useState({}); // id do espaço -> ids dos terminais
   const [servicos, setServicos] = useState({}); // id do espaço -> estado do serviço do projeto (último visto)
+  const carregarProjetos = () => api.projetosListar().then(setProjetos).catch(() => {});
   const modo = useModo();
 
   useEffect(() => {
@@ -281,7 +365,6 @@ function App() {
       setAtivo(e.ativo || 'geral');
       setAbertos([e.ativo || 'geral']);
     });
-    const carregarProjetos = () => api.projetosListar().then(setProjetos).catch(() => {});
     carregarProjetos();
     const intervalo = setInterval(carregarProjetos, 60000); // a ordem depende das sessões mais recentes
     const desligar = [
@@ -292,6 +375,10 @@ function App() {
     ];
     return () => { clearInterval(intervalo); desligar.forEach((f) => f()); };
   }, []);
+
+  const [novoProjeto, setNovoProjeto] = useState(false);
+  const visiveis = projetos.filter((p) => !p.oculto);
+  const ocultos = projetos.filter((p) => p.oculto);
 
   const infoDe = (id) => {
     if (id === 'geral') return GERAL;
@@ -315,6 +402,9 @@ function App() {
   const fechar = (p) => {
     const ids = terminais[p.id] || [];
     if (ids.length && !window.confirm(`Fechar ${p.nome}? As ${ids.length} sessões dele param agora e voltam com a conversa quando você abrir o projeto de novo.`)) return;
+    desmontar(p);
+  };
+  const desmontar = (p) => {
     if (p.id === ativo) {
       setAtivo('geral');
       api.espacoAtivar('geral');
@@ -325,6 +415,30 @@ function App() {
     });
     setTerminais((t) => ({ ...t, [p.id]: [] }));
     api.espacoFechar(p.id);
+  };
+
+  // Remover do canvas: fecha o espaço (se aberto) e tira da lista. A nota fica no vault; "Removidos" restaura.
+  const remover = async (p) => {
+    const ids = terminais[p.id] || [];
+    const sessoes = ids.length ? ` As ${ids.length} sessões dele param agora.` : '';
+    if (!window.confirm(`Remover ${p.nome} do canvas?${sessoes} A nota continua no vault e dá para restaurar em "Removidos".`)) return;
+    if (abertos.includes(p.id)) desmontar(p);
+    await api.projetoOcultar(p.nome);
+    carregarProjetos();
+  };
+  const restaurar = async (p) => {
+    await api.projetoMostrar(p.nome);
+    carregarProjetos();
+  };
+  const criarProjeto = async (dados) => {
+    const r = await api.projetoCriar(dados);
+    if (r?.erro) return r;
+    const lista = await api.projetosListar();
+    setProjetos(lista);
+    setNovoProjeto(false);
+    const p = lista.find((x) => x.id === r.id);
+    if (p) abrir(p);
+    return r;
   };
 
   // Leva a tela até uma sessão: abre o espaço dela (se preciso), centraliza o bloco e dá o foco ao terminal.
@@ -390,7 +504,8 @@ function App() {
     <ModoContexto.Provider value={modo.modo}>
     <div className="app">
       <BarraLateral
-        projetos={projetos}
+        projetos={visiveis}
+        ocultos={ocultos}
         ativo={ativo}
         infoAtivo={infoDe(ativo)}
         esperandoPorEspaco={esperandoPorEspaco}
@@ -401,9 +516,13 @@ function App() {
         aoAbrir={abrir}
         aoFechar={fechar}
         aoBuscar={() => setPaleta(true)}
+        aoNovo={() => setNovoProjeto(true)}
+        aoRemover={remover}
+        aoRestaurar={restaurar}
         modo={modo}
       />
-      {paleta && <Paleta projetos={projetos} aoFechar={() => setPaleta(false)} aoEscolher={escolher} />}
+      {paleta && <Paleta projetos={visiveis} aoFechar={() => setPaleta(false)} aoEscolher={escolher} />}
+      {novoProjeto && <NovoProjeto aoFechar={() => setNovoProjeto(false)} aoCriar={criarProjeto} />}
       <main className="espacos">
         {abertos.map((id) => {
           const info = infoDe(id);
