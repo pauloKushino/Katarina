@@ -203,7 +203,10 @@ function avisarForaDoCanvas(id, t, aviso) {
   if (aviso.tipo !== 'permissao') return;
   t.timerTelegram = setTimeout(async () => {
     if (terminais.get(id) !== t || t.aviso?.tipo !== 'permissao' || janela?.isFocused()) return;
-    const texto = `⏳ **${nomeDaSessao(t)}** está esperando você há ${Math.round(TELEGRAM_DEPOIS / 60000)} min no Katarina Canvas${t.aviso.mensagem ? `:\n${t.aviso.mensagem}` : '.'}`;
+    const pedido = trechoDoPedido(await lerTela(id, 30));
+    const texto = `⏳ **${nomeDaSessao(t)}** está esperando você há ${Math.round(TELEGRAM_DEPOIS / 60000)} min no Katarina Canvas (sessão \`${codigoDe(id)}\`)${t.aviso.mensagem ? `:\n${t.aviso.mensagem}` : '.'}`
+      + (pedido ? `\n\n${pedido}` : '')
+      + '\n\nResponda aqui: **permitir**, **permitir sempre**, **negar** ou o que quer dizer à sessão.';
     if (TESTE) { avisosDeTeste.push({ canal: 'telegram', texto }); return; }
     try {
       const { telegram } = await katarina();
@@ -1687,13 +1690,118 @@ const API_PORTA = TESTE ? 9344 : 9334;
 const ARQUIVO_API = TESTE ? path.join(os.tmpdir(), 'katarina-canvas-teste-api.json') : 'C:\\Users\\User\\Katarina\\dados\\canvas.json';
 const TOKEN_API = require('crypto').randomBytes(24).toString('hex');
 
+// ---------- Responder pelo celular ----------
+// A Katarina do Telegram lista as sessões que esperam (/sessoes) e responde por elas (/responder): aperta a
+// opção do menu de permissão do Claude Code ou digita um texto. A tela vem do xterm da página, em texto puro.
+const pedidosDeTela = new Map();
+let proximoPedidoDeTela = 1;
+ipcMain.on('pty:tela', (_e, pedido, linhas) => {
+  pedidosDeTela.get(pedido)?.(Array.isArray(linhas) ? linhas.map(String) : null);
+  pedidosDeTela.delete(pedido);
+});
+function lerTela(id, n = 30) {
+  if (!janela || janela.isDestroyed()) return Promise.resolve(null);
+  const pedido = proximoPedidoDeTela++;
+  return new Promise((ok) => {
+    // Sem as linhas vazias do fim (depois de um "cls" o texto fica no alto da tela).
+    pedidosDeTela.set(pedido, (linhas) => {
+      while (linhas?.length && !linhas[linhas.length - 1].trim()) linhas.pop();
+      ok(linhas);
+    });
+    enviar('pty:pedir-tela', pedido, id, n);
+    setTimeout(() => { if (pedidosDeTela.delete(pedido)) ok(null); }, 1500);
+  });
+}
+const codigoDe = (id) => id.slice(-4);
+const textoDaTela = (linhas) => (linhas || []).map((l) => l.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
+// Opções do menu de permissão na tela ("❯ 1. Yes", "2. Yes, and don't ask again…", "3. No…").
+// Só conta como menu se tiver um "Yes" e um "No".
+function opcoesDePermissao(linhas) {
+  const opcoes = [];
+  for (const l of linhas || []) {
+    const m = l.match(/^[\s│|]*(?:[❯›>]\s*)?(\d)\.\s+(.+?)[\s│|]*$/);
+    if (m) opcoes.push({ numero: m[1], texto: m[2] });
+  }
+  const ok = opcoes.some((o) => /^(yes|sim)\b/i.test(o.texto)) && opcoes.some((o) => /^(no|não)\b/i.test(o.texto));
+  return ok ? opcoes : [];
+}
+
+// O pedido em si (ferramenta e comando), para o aviso no Telegram: as linhas acima do menu.
+function trechoDoPedido(linhas) {
+  if (!linhas) return '';
+  const limpas = linhas.map((l) => l.replace(/[│╭╮╰╯─]+/g, ' ').trim()).filter(Boolean);
+  const inicioMenu = limpas.findIndex((l) => /^(?:[❯›>]\s*)?1\.\s/.test(l));
+  const fim = inicioMenu >= 0 ? inicioMenu : limpas.length;
+  return limpas.slice(Math.max(0, fim - 8), fim).join('\n').slice(-700);
+}
+
+function acharTerminal(sessao) {
+  const s = String(sessao || '').trim();
+  if (terminais.has(s)) return s;
+  const candidatos = [...terminais.keys()].filter((id) => id.endsWith(s));
+  return candidatos.length === 1 ? candidatos[0] : null;
+}
+
+async function listarSessoesParaResposta(todas) {
+  const lista = [];
+  for (const [id, t] of terminais) {
+    if (!todas && !t.aviso) continue;
+    const linhas = await lerTela(id, 30);
+    const opcoes = opcoesDePermissao(linhas);
+    lista.push({
+      sessao: codigoDe(id),
+      projeto: nomeDaSessao(t),
+      esperando: t.aviso?.tipo === 'permissao' ? 'permissão' : t.aviso?.tipo === 'vez' ? 'sua vez' : null,
+      mensagem: t.aviso?.mensagem || null,
+      trabalhando: t.sessao?.status === 'busy',
+      menu: opcoes.map((o) => `${o.numero}. ${o.texto}`),
+      tela: textoDaTela(linhas?.slice(-20)),
+    });
+  }
+  return lista;
+}
+
+async function responderSessao(p) {
+  const id = acharTerminal(p.sessao);
+  if (!id) return { erro: `Sessão "${p.sessao}" não encontrada (use o código de /sessoes).` };
+  const t = terminais.get(id);
+  const resposta = String(p.resposta || '').trim().toLowerCase();
+  const linhas = await lerTela(id, 30);
+  const opcoes = opcoesDePermissao(linhas);
+  let enviado;
+  if (['permitir', 'permitir sempre', 'negar'].includes(resposta)) {
+    if (!opcoes.length) return { erro: 'A sessão não está num menu de permissão agora.', tela: textoDaTela(linhas?.slice(-20)) };
+    const escolha = resposta === 'negar' ? opcoes.find((o) => /^(no|não)\b/i.test(o.texto))
+      : resposta === 'permitir sempre' ? opcoes.find((o) => /don.?t ask|always|sempre|não pergunt/i.test(o.texto))
+        : opcoes.find((o) => /^(yes|sim)\b/i.test(o.texto) && !/don.?t ask|always|sempre|não pergunt/i.test(o.texto));
+    if (!escolha) return { erro: `O menu não tem a opção "${resposta}".`, menu: opcoes.map((o) => `${o.numero}. ${o.texto}`) };
+    t.proc.write(escolha.numero);
+    enviado = `${escolha.numero}. ${escolha.texto}`;
+  } else if (resposta === 'texto') {
+    const texto = String(p.texto || '').replace(/[\r\n]+/g, ' ').trim();
+    if (!texto) return { erro: 'Texto vazio.' };
+    if (opcoes.length) return { erro: 'A sessão está num menu de permissão: responda permitir, permitir sempre ou negar antes.', menu: opcoes.map((o) => `${o.numero}. ${o.texto}`) };
+    t.proc.write(texto);
+    await new Promise((ok) => setTimeout(ok, 150));
+    t.proc.write('\r');
+    enviado = texto;
+  } else {
+    return { erro: 'resposta deve ser: permitir, permitir sempre, negar ou texto.' };
+  }
+  registrarAviso('resposta pelo celular', nomeDaSessao(t), JSON.stringify(enviado));
+  definirAviso(id, null);
+  await new Promise((ok) => setTimeout(ok, 1500));
+  return { ok: true, sessao: codigoDe(id), projeto: nomeDaSessao(t), enviado, tela: textoDaTela((await lerTela(id, 30))?.slice(-12)) };
+}
+
 function iniciarApi() {
   const servidor = require('http').createServer((req, res) => {
     const responder = (codigo, obj) => {
       res.writeHead(codigo, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(obj));
     };
-    if (req.method !== 'POST' || !['/sessao', '/evento', '/status'].includes(req.url)) return responder(404, { erro: 'não encontrado' });
+    if (req.method !== 'POST' || !['/sessao', '/evento', '/status', '/sessoes', '/responder'].includes(req.url)) return responder(404, { erro: 'não encontrado' });
     if (req.headers['x-katarina-token'] !== TOKEN_API) return responder(403, { erro: 'token inválido' });
     let corpo = '';
     req.on('data', (d) => {
@@ -1718,6 +1826,11 @@ function iniciarApi() {
       if (req.url === '/evento') {
         // Hook Notification (aviso.js): a sessão parou esperando o usuário.
         return responder(200, { ok: true, terminal: Boolean(receberEvento(p)) });
+      }
+      if (req.url === '/sessoes') return responder(200, { sessoes: await listarSessoesParaResposta(Boolean(p.todas)) });
+      if (req.url === '/responder') {
+        const r = await responderSessao(p);
+        return responder(r.erro ? 400 : 200, r);
       }
       const cwd = p.cwd && fs.existsSync(p.cwd) ? p.cwd : 'C:\\Users\\User\\Katarina';
       // Quem pediu: sobe a árvore a partir do processo da ferramenta (MCP katarina -> claude -> terminal).

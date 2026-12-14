@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('canvas', {
   aoUsoSessao: (fn) => ouvir('sessao:uso', fn),
   aoArquivosSessao: (fn) => ouvir('sessao:arquivos', fn),
   aoFocarSessao: (fn) => ouvir('sessao:focar', fn),
+  aoPedirTela: (fn) => ouvir('pty:pedir-tela', fn),
+  devolverTela: (pedido, linhas) => ipcRenderer.send('pty:tela', pedido, linhas),
   abrirArquivo: (caminho) => ipcRenderer.send('arquivo:abrir', caminho),
   appsLer: () => ipcRenderer.invoke('apps:ler'),
   appsEditar: () => ipcRenderer.send('apps:editar'),

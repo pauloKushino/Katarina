@@ -109,8 +109,18 @@ function BlocoTerminal({ id, data, selected }) {
     // Atalho "próxima sessão esperando" e clique na notificação: o espaço centraliza o bloco e pede o foco.
     const focar = (ev) => { if (ev.detail === id) term.focus(); };
     window.addEventListener('kc:focar-terminal', focar);
+    // Resposta pelo celular: a API do canvas lê o fim da tela deste terminal (texto puro, sem cores).
+    const pararTela = api.aoPedirTela((pedido, idTerm, n) => {
+      if (idTerm !== id) return;
+      const b = term.buffer.active;
+      const fim = b.baseY + term.rows;
+      const linhas = [];
+      for (let i = Math.max(0, fim - n); i < fim; i++) linhas.push(b.getLine(i)?.translateToString(true) ?? '');
+      api.devolverTela(pedido, linhas);
+    });
 
     return () => {
+      pararTela();
       window.removeEventListener('kc:focar-terminal', focar);
       obs.disconnect();
       parar();
