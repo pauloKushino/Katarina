@@ -1,25 +1,29 @@
 /* Cores e fontes vêm do Astryx: tema Matcha no modo claro e Stone no escuro (App.jsx escolhe pelo modo). */
 :root { --kc-laranja: var(--color-data-categorical-orange, #f78c6c); --kc-ciano: var(--color-data-categorical-cyan, #89ddff); --kc-terminal: #0e0f12; }
 #raiz > [data-astryx-theme] { height: 100%; }
-.app:not(.carregando) { background: var(--color-background-body); color: var(--color-text-primary); font-family: var(--font-family-body); }
+.app:not(.carregando) { background: var(--color-background-body); color: var(--color-text-primary); font-family: var(--font-family-body); font-size: 13px; line-height: 1.45; }
 .topo-lateral .marca { white-space: nowrap; }
-html, body, #raiz { margin: 0; height: 100%; background: #0f1117; color: #d8dee9; font-family: "Segoe UI", system-ui, sans-serif; }
+/* O reset do tema fixa tamanho de p, li, code etc.: dentro do app eles herdam do bloco, igual nos dois temas */
+.app :where(p, li, small, code, pre, kbd, a) { font-size: inherit; line-height: inherit; }
+.app :where(h1, h2, h3, h4) { font-family: var(--font-family-body); letter-spacing: -.01em; }
+html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #0f1117; color: #d8dee9; font-family: "Segoe UI", system-ui, sans-serif; }
 .app { display: flex; flex-direction: row; height: 100%; }
 .app.carregando { align-items: center; justify-content: center; color: var(--color-text-secondary); }
 
 /* Barra lateral: projetos e tarefas */
 .lateral { width: 290px; flex: none; display: flex; flex-direction: column; background: var(--color-background-surface); border-right: 1px solid var(--color-border); min-height: 0; }
-.topo-lateral { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--color-border); }
+.topo-lateral { display: flex; align-items: center; gap: 8px; height: 52px; box-sizing: border-box; padding: 0 12px 0 16px; border-bottom: 1px solid var(--color-border); }
 .topo-lateral .marca { margin-right: auto; }
-.abas-lateral { display: flex; border-bottom: 1px solid var(--color-border); }
-.abas-lateral button { flex: 1; background: none; border: none; color: var(--color-text-secondary); padding: 8px; cursor: pointer; font-size: 13px; border-bottom: 2px solid transparent; }
+.abas-lateral { display: flex; gap: 4px; height: 40px; box-sizing: border-box; padding: 0 10px; border-bottom: 1px solid var(--color-border); }
+.abas-lateral button { flex: 1; height: 100%; background: none; border: none; border-bottom: 2px solid transparent; color: var(--color-text-secondary); font: 500 13px/1 var(--font-family-body); cursor: pointer; transition: color .15s, border-color .15s; }
+.abas-lateral button:hover { color: var(--color-text-primary); }
 .abas-lateral button.ativa { color: var(--color-text-primary); border-bottom-color: var(--color-accent); }
 .conteudo-lateral { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px; overflow-wrap: anywhere; }
-.item-projeto { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; color: var(--color-text-primary); cursor: pointer; margin-bottom: 2px; }
+.item-projeto { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; width: 100%; text-align: left; background: none; border: none; border-radius: 8px; padding: 8px 10px; color: var(--color-text-primary); font-family: var(--font-family-body); cursor: pointer; margin-bottom: 2px; transition: background .12s, box-shadow .12s; }
 .item-projeto:hover { background: var(--color-background-muted); }
-.item-projeto.ativo { background: var(--color-background-muted); border-color: var(--color-accent); }
-.item-projeto .nome { font-size: 13px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item-projeto .meta { width: 100%; font-size: 11px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-projeto.ativo { background: var(--color-accent-muted); box-shadow: inset 3px 0 0 var(--color-accent); }
+.item-projeto .nome { font-size: 13px; line-height: 1.3; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-projeto .meta { width: 100%; font-size: 11px; line-height: 1.3; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .selo-espera { background: var(--kc-laranja); color: #1b1b1b; border-radius: 10px; padding: 0 7px; font-size: 11px; font-weight: 700; animation: pulsar 1.2s infinite; }
 .selo-espera.grande { font-size: 12px; padding: 2px 8px; }
 .dica { color: var(--color-text-secondary); font-size: 11px; padding: 8px 4px; line-height: 1.5; }
@@ -37,17 +41,24 @@ html, body, #raiz { margin: 0; height: 100%; background: #0f1117; color: #d8dee9
 .item-tarefa .meta { font-size: 10px; color: var(--color-text-secondary); margin-top: 2px; }
 
 /* Espaços de trabalho */
-.espacos { flex: 1; position: relative; min-width: 0; }
+.espacos { flex: 1; position: relative; min-width: 0; overflow: hidden; }
 .caixa-espaco { position: absolute; inset: 0; flex-direction: column; }
 .espaco { display: flex; flex-direction: column; height: 100%; width: 100%; }
 .area { flex: 1; min-height: 0; position: relative; }
-.nome-espaco { font-weight: 600; color: var(--color-accent); margin-right: 8px; }
+.nome-espaco { flex: none; max-width: 180px; font-weight: 600; font-size: 14px; color: var(--color-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 4px; }
 
-.barra { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--color-background-surface); border-bottom: 1px solid var(--color-border); }
-.marca { font-weight: 600; color: var(--color-accent); margin-right: 8px; }
-.barra input.pasta { flex: 0 1 360px; background: var(--color-background-card); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: 6px; padding: 5px 8px; font-size: 12px; }
-.barra button { background: var(--color-background-muted); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
-.barra button:hover { background: var(--color-border); }
+.barra { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; height: 52px; box-sizing: border-box; padding: 0 12px; min-width: 0; background: var(--color-background-surface); border-bottom: 1px solid var(--color-border); }
+.marca { font-weight: 700; font-size: 15px; letter-spacing: -.01em; color: var(--color-text-primary); margin-right: 8px; }
+/* Controles: mesma altura, fonte e raio nos dois temas (o tema só muda cores e famílias de fonte) */
+.barra > button, .barra .apps > button, .barra select.modelos, .barra input.pasta, .barra .servico button, .botao-busca, .botao-modo { height: 30px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 0 12px; font: 500 13px/1 var(--font-family-body); color: var(--color-text-primary); background: var(--color-background-card); border: 1px solid var(--color-border); border-radius: 8px; white-space: nowrap; cursor: pointer; transition: background .12s, border-color .12s, box-shadow .12s, color .12s; }
+:is(.barra > button, .barra .apps > button, .barra select.modelos, .barra input.pasta, .barra .servico button, .botao-busca, .botao-modo):hover:not(:disabled) { background: var(--color-background-muted); border-color: var(--color-border-emphasized); }
+:is(.barra > button, .barra .apps > button, .barra select.modelos, .barra input.pasta, .barra .servico button, .botao-busca, .botao-modo):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+:is(.barra > button, .barra .apps > button, .barra select.modelos, .barra input.pasta, .barra .servico button, .botao-busca, .botao-modo):active:not(:disabled) { transform: translateY(1px); }
+.barra > button.primario { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-background-card); font-weight: 600; }
+.barra > button.primario:hover { background: var(--color-accent); border-color: var(--color-accent); filter: brightness(1.1); }
+.barra > button.discreto { background: transparent; border-color: transparent; color: var(--color-text-secondary); }
+.barra > button.discreto:hover { color: var(--color-text-primary); }
+.barra input.pasta { flex: 1 1 240px; min-width: 80px; max-width: 420px; padding: 0 10px; font: 400 12px/1 var(--font-family-code); color: var(--color-text-secondary); cursor: text; text-overflow: ellipsis; }
 
 .bloco { width: 100%; height: 100%; display: flex; flex-direction: column; background: var(--color-background-card); border: 1px solid var(--color-border); border-radius: 10px; overflow: hidden; box-shadow: 0 6px 24px rgba(0,0,0,.35); box-sizing: border-box; }
 .bloco.selecionado { border-color: var(--color-accent); }
@@ -55,12 +66,12 @@ html, body, #raiz { margin: 0; height: 100%; background: #0f1117; color: #d8dee9
 .bloco.agente.selecionado { border-color: var(--color-text-info); }
 .bloco.agente.concluido { opacity: .8; }
 
-.cabecalho { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--color-background-surface); border-bottom: 1px solid var(--color-border); cursor: grab; font-size: 12px; user-select: none; }
-.cabecalho strong { font-size: 13px; }
+.cabecalho { display: flex; align-items: center; gap: 8px; height: 36px; box-sizing: border-box; padding: 0 10px; background: var(--color-background-surface); border-bottom: 1px solid var(--color-border); cursor: grab; font: 12px/1.2 var(--font-family-body); user-select: none; }
+.cabecalho strong { font-size: 13px; font-weight: 600; white-space: nowrap; }
 .cabecalho .sub { color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cabecalho .direita { margin-left: auto; }
-.cabecalho .fechar { background: none; border: none; color: var(--color-text-secondary); font-size: 16px; cursor: pointer; padding: 0 2px; line-height: 1; }
-.cabecalho .fechar:hover { color: var(--color-text-error); }
+.cabecalho .fechar { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex: none; background: none; border: none; border-radius: 6px; color: var(--color-text-secondary); font-size: 15px; line-height: 1; cursor: pointer; padding: 0; transition: background .12s, color .12s; }
+.cabecalho .fechar:hover { color: var(--color-text-error); background: var(--color-background-red); }
 
 .ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--color-border-emphasized); flex: none; }
 .ponto.trabalhando, .ponto.rodando { background: var(--color-text-warning); box-shadow: 0 0 6px var(--color-text-warning); animation: pulsar 1.2s infinite; }
@@ -77,7 +88,8 @@ html, body, #raiz { margin: 0; height: 100%; background: #0f1117; color: #d8dee9
 
 /* Nota do vault */
 .bloco.nota.selecionado { border-color: var(--color-text-success); }
-.cabecalho .link { background: none; border: 1px solid var(--color-border); border-radius: 6px; color: var(--color-text-secondary); font-size: 11px; padding: 1px 8px; cursor: pointer; margin-left: auto; }
+.cabecalho .link { display: inline-flex; align-items: center; height: 22px; box-sizing: border-box; flex: none; background: none; border: 1px solid var(--color-border); border-radius: 6px; color: var(--color-text-secondary); font: 500 11px/1 var(--font-family-body); padding: 0 8px; cursor: pointer; margin-left: auto; transition: background .12s, color .12s; }
+.cabecalho .link:hover { background: var(--color-background-muted); color: var(--color-text-primary); }
 .corpo-nota { flex: 1; overflow-y: auto; padding: 8px 16px 16px; font-size: 13px; line-height: 1.55; color: var(--color-text-primary); cursor: default; user-select: text; }
 .corpo-nota h1 { font-size: 20px; margin: 8px 0; color: var(--color-accent); }
 .corpo-nota h2 { font-size: 16px; margin: 16px 0 6px; color: var(--color-text-info); }
@@ -90,14 +102,14 @@ html, body, #raiz { margin: 0; height: 100%; background: #0f1117; color: #d8dee9
 .corpo-nota .vazio { color: var(--color-text-secondary); font-style: italic; }
 
 /* Custo e tokens */
-.cabecalho .uso { color: var(--color-text-success); font-size: 11px; white-space: nowrap; border: 1px solid var(--color-border-success); border-radius: 6px; padding: 0 6px; }
+.cabecalho .uso { display: inline-flex; align-items: center; height: 20px; box-sizing: border-box; color: var(--color-text-success); font: 500 11px/1 var(--font-family-body); white-space: nowrap; border: 1px solid var(--color-border-success); border-radius: 999px; padding: 0 8px; }
 .item-projeto .custo-projeto { color: var(--color-text-success); font-size: 11px; }
 .item-projeto .fechar-projeto { color: var(--color-text-secondary); font-size: 15px; line-height: 1; padding: 0 4px; border-radius: 4px; }
 .item-projeto .fechar-projeto:hover { color: var(--color-text-error); background: var(--color-background-red); }
 
 /* Busca (Ctrl+K) */
-.botao-busca { margin: 8px 10px 0; display: flex; align-items: center; gap: 6px; background: var(--color-background-card); color: var(--color-text-secondary); border: 1px solid var(--color-border); border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 12px; text-align: left; }
-.botao-busca kbd { margin-left: auto; font-size: 10px; color: var(--color-text-secondary); }
+.botao-busca { display: flex; width: calc(100% - 24px); margin: 10px 12px 6px; justify-content: flex-start; color: var(--color-text-secondary); font-weight: 400; text-align: left; }
+.botao-busca kbd { margin-left: auto; font: 500 10px/1 var(--font-family-code); color: var(--color-text-secondary); background: var(--color-background-muted); border: 1px solid var(--color-border); border-radius: 4px; padding: 3px 6px; }
 .fundo-paleta { position: fixed; inset: 0; background: rgba(5,6,10,.55); z-index: 50; display: flex; justify-content: center; padding-top: 12vh; }
 .paleta { width: min(680px, 90vw); max-height: 70vh; display: flex; flex-direction: column; background: var(--color-background-surface); border: 1px solid var(--color-border); border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.6); overflow: hidden; }
 .paleta input { background: var(--color-background-card); color: var(--color-text-primary); border: none; border-bottom: 1px solid var(--color-border); padding: 14px 16px; font-size: 15px; outline: none; }
@@ -113,11 +125,12 @@ html, body, #raiz { margin: 0; height: 100%; background: #0f1117; color: #d8dee9
 .rodape-paleta { padding: 6px 12px; border-top: 1px solid var(--color-border); color: var(--color-text-secondary); font-size: 10px; }
 
 /* Barra do espaço: + Nota e modelos */
-.barra select.modelos { background: var(--color-background-muted); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: 6px; padding: 5px 8px; }
-.barra input.pedido { flex: 0 1 300px; background: var(--color-background-card); color: var(--color-text-primary); border: 1px solid var(--color-accent); border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+.barra select.modelos { appearance: none; padding-right: 28px; background-image: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2710%27 height=%276%27%3E%3Cpath d=%27M1 1l4 4 4-4%27 fill=%27none%27 stroke=%27%23888%27 stroke-width=%271.5%27/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
+/* Campo do pedido (+ Nota / Modelos) abre como um balão abaixo da barra: não empurra os botões */
+.barra input.pedido { position: absolute; top: calc(100% + 6px); right: 12px; width: min(440px, calc(100% - 24px)); height: 38px; box-sizing: border-box; padding: 0 12px; z-index: 30; background: var(--color-background-popover, var(--color-background-card)); color: var(--color-text-primary); border: 1px solid var(--color-accent); border-radius: 10px; font: 13px/1 var(--font-family-body); box-shadow: 0 12px 32px rgba(0,0,0,.25); outline: none; }
 
 /* Arquivos mexidos pela sessão */
-.cabecalho .arquivos { background: none; border: 1px solid var(--color-border); border-radius: 6px; color: var(--color-text-warning); font-size: 11px; padding: 0 6px; cursor: pointer; }
+.cabecalho .arquivos { display: inline-flex; align-items: center; height: 22px; box-sizing: border-box; flex: none; background: none; border: 1px solid var(--color-border); border-radius: 6px; color: var(--color-text-warning); font: 500 11px/1 var(--font-family-body); padding: 0 8px; cursor: pointer; }
 .lista-arquivos { max-height: 140px; overflow-y: auto; background: var(--color-background-surface); border-bottom: 1px solid var(--color-border); padding: 4px 6px; }
 .lista-arquivos button { display: block; width: 100%; text-align: left; background: none; border: none; color: var(--color-text-primary); padding: 2px 4px; cursor: pointer; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lista-arquivos button:hover { background: var(--color-background-muted); }
@@ -192,9 +205,9 @@ html, body, #raiz { margin: 0; height: 100%; background: #0f1117; color: #d8dee9
 .dialogo-pagina button.ok { border-color: var(--kc-laranja); }
 
 /* Apps: grade de ícones aberta pelo botão da barra */
-.barra { position: relative; z-index: 10; }
+.barra { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; height: 52px; box-sizing: border-box; padding: 0 12px; min-width: 0; background: var(--color-background-surface); border-bottom: 1px solid var(--color-border); }
 .apps { position: relative; }
-.barra .apps > button.aberto { background: var(--color-border); border-color: var(--color-accent); }
+.barra .apps > button.aberto { background: var(--color-accent-muted); border-color: var(--color-accent); }
 .menu-apps { position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; display: grid; grid-template-columns: repeat(4, 84px); gap: 6px; padding: 10px; background: var(--color-background-surface); border: 1px solid var(--color-border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
 .barra .menu-apps .app { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px 8px; background: var(--color-background-card); border: 1px solid var(--color-border); border-radius: 8px; }
 .barra .menu-apps .app:hover { border-color: var(--color-accent); background: var(--color-background-muted); }
@@ -203,9 +216,9 @@ html, body, #raiz { margin: 0; height: 100%; background: #0f1117; color: #d8dee9
 .barra .menu-apps .app.editar { border-style: dashed; }
 .menu-apps .app.editar .nome-app { color: var(--color-text-secondary); }
 .barra-nav { display: flex; gap: 6px; padding: 6px 8px; background: var(--color-background-surface); border-bottom: 1px solid var(--color-background-muted); }
-.barra-nav button { background: var(--color-background-muted); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: 6px; width: 28px; cursor: pointer; }
+.barra-nav button { height: 28px; background: var(--color-background-muted); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: 6px; width: 28px; cursor: pointer; }
 .barra-nav button.entrar { width: auto; padding: 0 10px; font-size: 12px; border-color: var(--kc-laranja); }
-.barra-nav input { flex: 1; background: var(--color-background-card); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+.barra-nav input { flex: 1; height: 28px; box-sizing: border-box; background: var(--color-background-card); color: var(--color-text-primary); border: 1px solid var(--color-border); border-radius: 6px; padding: 0 8px; font: 12px/1 var(--font-family-code); }
 .tela { position: relative; flex: 1; min-height: 0; background: #fff; outline: none; cursor: default; }
 .tela:focus { box-shadow: inset 0 0 0 2px var(--kc-laranja); }
 .tela img { width: 100%; height: 100%; object-fit: contain; display: block; background: var(--color-background-card); user-select: none; }
@@ -225,12 +238,12 @@ html, body, #raiz { margin: 0; height: 100%; background: #0f1117; color: #d8dee9
 .barra .servico.erro .bolinha, .barra .servico.sem-docker .bolinha, .bolinha-servico.erro, .bolinha-servico.sem-docker { background: var(--color-text-error); }
 .barra .servico.rodando .botao-servico { border-color: var(--color-text-success); }
 .barra .servico .botao-servico:disabled { opacity: .6; cursor: default; }
-.barra .servico .abrir-servico { padding: 5px 8px; }
-.barra .servico .estado-servico { font-size: 11px; color: var(--color-text-secondary); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.barra .servico .auxiliar { padding: 5px 8px; font-size: 12px; }
+.barra .servico .abrir-servico { padding: 0 8px; }
+.barra .servico .estado-servico { flex: none; width: 96px; font-size: 11px; color: var(--color-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barra .servico .auxiliar { padding: 0 8px; font-size: 12px; }
 .barra .servico .auxiliar.ativo { border-color: var(--color-text-success); color: var(--color-text-success); cursor: default; opacity: 1; }
 .barra .servico .auxiliar.fora { border-color: var(--color-text-error); color: var(--color-text-error); }
 
 /* O terminal fica escuro nos dois modos (o xterm usa a mesma cor). */
 .corpo-terminal { background: var(--kc-terminal); }
-.botao-modo { margin-left: auto; }
+.botao-modo { margin-left: auto; width: 30px; padding: 0; justify-content: center; font-size: 15px; }

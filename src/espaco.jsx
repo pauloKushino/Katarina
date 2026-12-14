@@ -349,7 +349,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
           <span className="nome-espaco">{info.nome}</span>
           {info.servico && <BotaoServico id={id} nome={info.servico} ativo={ativo} />}
           <input className="pasta" value={pasta} onChange={(e) => setPasta(e.target.value)} title="Pasta da nova sessão" />
-          <button onClick={abrirSessao} title="Ctrl+Shift+N">+ Sessão</button>
+          <button className="primario" onClick={abrirSessao} title="Nova sessão (Ctrl+Shift+N)">+ Sessão</button>
           <div className="apps" ref={menuApps}>
             <button className={apps ? 'aberto' : ''} onClick={async () => setApps(apps ? null : await api.appsLer())}>Apps ▾</button>
             {apps && (
@@ -388,7 +388,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
               onBlur={() => { if (!pedindo.texto.trim()) setPedindo(null); }}
             />
           )}
-          <button onClick={limparConcluidos}>Limpar concluídos</button>
+          <button className="discreto" onClick={limparConcluidos} title="Tira do canvas os subagentes concluídos">Limpar concluídos</button>
         </div>
         <div ref={area} className="area" onDragOver={(e) => { if (e.dataTransfer.types.includes(TIPO_ARRASTO_TAREFA)) e.preventDefault(); }} onDrop={soltar}>
           <ReactFlow

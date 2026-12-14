@@ -670,6 +670,95 @@ module.exports = async function suite(fase, c) {
     }
   }
 
+  if (fase === 'layout') {
+    // Responsividade: clica em cada controle da barra, da lateral e dos blocos, nos dois modos e em larguras
+    // diferentes, e confere que nada muda de tamanho, vaza da barra ou corta texto. KC_LAYOUT_VOLTAS repete.
+    const medir = () => js(`(() => {
+      const vis = ${visivel};
+      const tam = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; };
+      const barra = vis?.querySelector('.barra');
+      const bb = barra?.getBoundingClientRect();
+      const fora = [];
+      if (barra) for (const f of barra.querySelectorAll(':scope > :not(.pedido)')) { // o pedido é um balão abaixo da barra
+        const b = f.getBoundingClientRect();
+        if (b.width && (b.right > bb.right + 1 || b.bottom > bb.bottom + 1 || b.top < bb.top - 1)) fora.push((f.className || f.tagName).toString().split(' ')[0]);
+      }
+      const visiveis = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent && !e.closest('.caixa-espaco[style*="none"]'));
+      const vazando = visiveis('.barra, .topo-lateral, .abas-lateral, .cabecalho, .item-projeto, .botao-busca, .lateral, .conteudo-lateral')
+        .filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className.split(' ')[0]);
+      const controles = visiveis('.barra > button, .barra > select, .barra > input, .barra .apps > button, .barra .servico button');
+      return {
+        lateral: tam(document.querySelector('.lateral')), topo: tam(document.querySelector('.topo-lateral')),
+        abas: tam(document.querySelector('.abas-lateral')), barra: tam(barra),
+        cabecalhos: [...new Set([...vis.querySelectorAll('.cabecalho')].map((e) => Math.round(e.getBoundingClientRect().height)))].sort(),
+        alturas: [...new Set(controles.map((e) => Math.round(e.getBoundingClientRect().height)))].sort(),
+        fontes: [...new Set(controles.filter((e) => !e.matches('input.pasta')).map((e) => getComputedStyle(e).fontSize))].sort(), // a pasta usa a fonte de código, menor
+        textos: ['.corpo-nota p', '.corpo-nota h1', '.corpo-git .commit', '.item-projeto .meta', '.cabecalho strong']
+          .map((sel) => { const e = vis.querySelector(sel) || document.querySelector(sel); return sel + ' ' + (e ? getComputedStyle(e).fontSize : '-'); }),
+        fora, vazando,
+      };
+    })()`);
+    const tecla = (sel, key) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true })); return true; })()`);
+    const modelo = () => js(`(() => { const s = ${visivel}.querySelector('select.modelos'); const o = [...s.options].find((x) => x.value); if (!o) return false; const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    const rotuloModo = () => js(`document.querySelector('.botao-modo')?.getAttribute('aria-label') || ''`);
+    const irParaModo = async (nome) => {
+      for (let i = 0; i < 3 && !(await rotuloModo()).includes(nome); i++) { await clicar('.botao-modo', ''); await esperar(400); }
+      return (await rotuloModo()).includes(nome);
+    };
+    const acoes = [
+      ['aba Tarefas', () => abaLateral('Tarefas')],
+      ['aba Projetos', () => abaLateral('Projetos')],
+      ['Apps aberto', () => clicar('.barra .apps > button', 'Apps')],
+      ['Apps fechado', () => clicar('.barra .apps > button', 'Apps')],
+      ['+ Nota (campo do pedido)', () => clicar(`.barra button`, '+ Nota')],
+      ['pedido fechado', () => tecla('.barra input.pedido', 'Escape')],
+      ['Modelos (campo do pedido)', modelo],
+      ['modelo fechado', () => tecla('.barra input.pedido', 'Escape')],
+      ['+ Sessão', () => clicar('.barra button', '+ Sessão')],
+      ['busca aberta', () => clicar('.botao-busca', 'Buscar')],
+      ['busca fechada', () => tecla('.paleta input', 'Escape')],
+      ['projeto Geral', () => abrirProjeto('Geral')],
+      ['projeto GarimpaTech', () => abrirProjeto('GarimpaTech')],
+    ];
+    const larguras = [[1600, 900], [1100, 760]];
+    const voltas = Number(process.env.KC_LAYOUT_VOLTAS || 2);
+    const porModo = {};
+    await abrirProjeto('GarimpaTech');
+    await esperar(2500);
+    for (let volta = 1; volta <= voltas; volta++) {
+      for (const modo of ['Claro', 'Escuro']) {
+        checar(`[${modo}] modo trocado`, await irParaModo(modo));
+        await esperar(600);
+        for (const [w, h] of larguras) {
+          janela.setSize(w, h);
+          await esperar(700);
+          const base = await medir();
+          porModo[`${modo}-${w}`] = base;
+          const tag = `[v${volta} ${modo} ${w}px]`;
+          checar(`${tag} barra numa linha só, nada fora dela`, base.fora.length === 0, JSON.stringify(base.fora));
+          checar(`${tag} nada vazando`, base.vazando.length === 0, JSON.stringify(base.vazando));
+          checar(`${tag} controles da barra com a mesma altura`, base.alturas.length === 1, JSON.stringify(base.alturas));
+          checar(`${tag} controles com uma fonte só`, base.fontes.length === 1, JSON.stringify(base.fontes));
+          for (const [nome, fazer] of acoes) {
+            await fazer();
+            await esperar(500);
+            const m = await medir();
+            const mudou = ['lateral', 'topo', 'abas', 'barra'].filter((k) => JSON.stringify(m[k]) !== JSON.stringify(base[k]));
+            checar(`${tag} ${nome}: tamanhos estáveis`, mudou.length === 0, mudou.map((k) => `${k} ${base[k]} -> ${m[k]}`).join('; '));
+            checar(`${tag} ${nome}: nada fora/vazando`, m.fora.length === 0 && m.vazando.length === 0, JSON.stringify({ fora: m.fora, vazando: m.vazando }));
+          }
+          if (volta === 1) await print(`layout-${modo.toLowerCase()}-${w}`);
+        }
+      }
+    }
+    for (const w of larguras.map(([x]) => x)) {
+      const c = porModo[`Claro-${w}`];
+      const e = porModo[`Escuro-${w}`];
+      const dif = ['lateral', 'topo', 'abas', 'barra', 'cabecalhos', 'alturas', 'fontes', 'textos'].filter((k) => JSON.stringify(c[k]) !== JSON.stringify(e[k]));
+      checar(`[${w}px] claro e escuro com os mesmos tamanhos`, dif.length === 0, dif.map((k) => `${k} ${JSON.stringify(c[k])} vs ${JSON.stringify(e[k])}`).join('; '));
+    }
+  }
+
   const falhas = resultados.filter((r) => !r.ok);
   console.log(`[suite] fase ${fase}: ${resultados.length - falhas.length}/${resultados.length} ok${falhas.length ? ` — falharam: ${falhas.map((f) => f.nome).join('; ')}` : ''}`);
 };

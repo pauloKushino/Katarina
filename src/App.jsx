@@ -10,7 +10,6 @@ import '@astryxdesign/core/astryx.css';
 import '@astryxdesign/theme-matcha/theme.css';
 import '@astryxdesign/theme-stone/theme.css';
 import { Theme } from '@astryxdesign/core/theme';
-import { Button } from '@astryxdesign/core/Button';
 import { matchaTheme } from '@astryxdesign/theme-matcha/built';
 import { stoneTheme } from '@astryxdesign/theme-stone/built';
 import { api, LARGURA_TERM, ALTURA_TERM, formatarCusto, ModoContexto } from './blocos.jsx';
@@ -21,6 +20,7 @@ const GERAL = { id: 'geral', nome: 'Geral', pasta: null, nota: null, tag: null }
 // Tema: Matcha no modo claro e Stone no escuro. Por padrão segue o Windows.
 const MODOS = { sistema: 'Sistema', claro: 'Claro', escuro: 'Escuro' };
 const PROXIMO_MODO = { sistema: 'claro', claro: 'escuro', escuro: 'sistema' };
+const ICONE_MODO = { sistema: '◐', claro: '☀', escuro: '☾' };
 
 function useModo() {
   const [preferencia, setPreferencia] = useState(() => {
@@ -212,16 +212,12 @@ function BarraLateral({ projetos, ativo, abertos, infoAtivo, esperandoPorEspaco,
       <div className="topo-lateral">
         <span className="marca">◆ Katarina Canvas</span>
         {totalEsperando > 0 && <span className="selo-espera grande" title="sessões esperando você (Ctrl+Shift+E vai até elas)">{totalEsperando} esperando</span>}
-        <span className="botao-modo">
-          <Button
-            label={MODOS[modo.preferencia]}
-            variant="ghost"
-            size="sm"
-            icon={modo.modo === 'dark' ? '☾' : '☀'}
-            tooltip="Tema: Sistema (segue o Windows) → Claro (Matcha) → Escuro (Stone)"
-            onClick={modo.trocar}
-          />
-        </span>
+        <button
+          className="botao-modo"
+          aria-label={`Tema: ${MODOS[modo.preferencia]}`}
+          title={`Tema: ${MODOS[modo.preferencia]} (clique: Sistema → Claro → Escuro)`}
+          onClick={modo.trocar}
+        >{ICONE_MODO[modo.preferencia]}</button>
       </div>
       <button className="botao-busca" onClick={aoBuscar}>⌕ Buscar <kbd>Ctrl+K</kbd></button>
       <div className="abas-lateral">
