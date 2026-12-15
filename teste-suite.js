@@ -678,6 +678,73 @@ module.exports = async function suite(fase, c) {
     }
   }
 
+  if (fase === 'celular') {
+    // Resposta pelo celular: um menu de permissão falso (mesmo formato do Claude Code) num PowerShell do
+    // canvas; a API e as ferramentas da Katarina (canvas_sessoes/canvas_responder) apertam a opção certa.
+    const { pathToFileURL } = require('url');
+    const arquivoApi = path.join(require('os').tmpdir(), 'katarina-canvas-teste-api.json');
+    const chamar = async (rota, corpo) => {
+      const api = JSON.parse(fs.readFileSync(arquivoApi, 'utf8'));
+      const r = await fetch(`http://127.0.0.1:${api.porta}${rota}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Katarina-Token': api.token }, body: JSON.stringify(corpo) });
+      return { status: r.status, ...(await r.json()) };
+    };
+    await abrirProjeto('Geral');
+    await esperar(2500);
+    const [idTerm] = await terminaisVisiveis();
+    const t = terminais.get(idTerm);
+    const codigo = idTerm.slice(-4);
+    const menu = (n) => t.proc.write(`cls; Write-Host 'Bash command'; Write-Host '  git push origin main'; Write-Host 'Do you want to proceed?'; Write-Host '> 1. Yes'; Write-Host "  2. Yes, and don't ask again for git push commands"; Write-Host '  3. No, and tell Claude what to do differently (esc)'; $k=[Console]::ReadKey($true); cls; Write-Host "ESCOLHEU${n}=$($k.KeyChar)"\r`);
+    const tela = async () => String((await chamar('/sessoes', { todas: true })).sessoes.find((x) => x.sessao === codigo)?.tela || '');
+
+    menu('A');
+    await esperar(2500);
+    const lista = await chamar('/sessoes', { todas: true });
+    const s1 = lista.sessoes.find((x) => x.sessao === codigo);
+    checar('/sessoes acha o menu de permissão', s1?.menu?.length === 3 && s1.menu[0].startsWith('1. Yes'), JSON.stringify(s1?.menu));
+
+    let r = await chamar('/responder', { sessao: codigo, resposta: 'permitir' });
+    checar('permitir aperta a opção 1', r.ok && (await tela()).includes('ESCOLHEUA=1'), JSON.stringify(r).slice(0, 200));
+    menu('B');
+    await esperar(2500);
+    r = await chamar('/responder', { sessao: codigo, resposta: 'permitir sempre' });
+    checar('permitir sempre aperta a opção 2', r.ok && (await tela()).includes('ESCOLHEUB=2'), JSON.stringify(r).slice(0, 200));
+    menu('C');
+    await esperar(2500);
+    r = await chamar('/responder', { sessao: codigo, resposta: 'negar' });
+    checar('negar aperta a opção 3', r.ok && (await tela()).includes('ESCOLHEUC=3'), JSON.stringify(r).slice(0, 200));
+
+    r = await chamar('/responder', { sessao: codigo, resposta: 'permitir' });
+    checar('sem menu na tela, permitir é recusado', r.status === 400 && /não está num menu/.test(r.erro), r.erro);
+    r = await chamar('/responder', { sessao: 'zzzz', resposta: 'permitir' });
+    checar('código desconhecido é recusado', r.status === 400 && /não encontrada/.test(r.erro), r.erro);
+    r = await chamar('/responder', { sessao: codigo, resposta: 'texto', texto: "Write-Host ('kc' + '-texto-ok')" });
+    await esperar(1500);
+    checar('texto livre é digitado com Enter', r.ok && (await tela()).includes('kc-texto-ok'), JSON.stringify(r).slice(0, 200));
+
+    // As ferramentas da Katarina, pelo mesmo caminho que a sessão do Telegram usa
+    process.env.KATARINA_CANVAS_API = arquivoApi;
+    const pastaFerr = 'C:\\Users\\User\\Katarina\\ferramentas';
+    const sessoesF = (await import(pathToFileURL(path.join(pastaFerr, 'canvas_sessoes', 'index.mjs')).href)).default;
+    const responderF = (await import(pathToFileURL(path.join(pastaFerr, 'canvas_responder', 'index.mjs')).href)).default;
+    menu('D');
+    await esperar(2500);
+    const textoSessoes = await sessoesF({ todas: true }, { pasta: path.join(pastaFerr, 'canvas_sessoes') });
+    checar('ferramenta canvas_sessoes mostra código e menu', textoSessoes.includes(`Sessão ${codigo}`) && textoSessoes.includes('Menu: 1. Yes'), textoSessoes.slice(0, 160));
+    const textoResp = await responderF({ sessao: codigo, resposta: 'permitir' }, { pasta: path.join(pastaFerr, 'canvas_responder') });
+    checar('ferramenta canvas_responder aperta a opção', textoResp.includes('1. Yes') && (await tela()).includes('ESCOLHEUD=1'), textoResp.slice(0, 160));
+
+    // Aviso no Telegram (KC_TELEGRAM_MS curto): traz o código, o comando pedido e como responder
+    menu('E');
+    await esperar(2500);
+    janela.blur();
+    t.sessao ||= { sessionId: 'teste-celular' };
+    c.receberEvento({ sessionId: t.sessao.sessionId, notificacao: 'permission_prompt', mensagem: 'Claude needs your permission to use Bash' });
+    await esperar(Number(process.env.KC_TELEGRAM_MS || 3000) + 2500);
+    const aviso = [...c.avisosDeTeste].reverse().find((a) => a.canal === 'telegram')?.texto || '';
+    checar('aviso do Telegram com código, comando e instruções', aviso.includes(`\`${codigo}\``) && aviso.includes('git push origin main') && aviso.includes('permitir sempre'), aviso);
+    await chamar('/responder', { sessao: codigo, resposta: 'negar' });
+  }
+
   if (fase === 'projetos') {
     // Projeto novo pelo formulário, remover do canvas (a nota fica no vault) e restaurar.
     // No fim apaga só a nota que o próprio teste criou.
