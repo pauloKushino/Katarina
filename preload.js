@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('canvas', {
   projetoEscolherPasta: () => ipcRenderer.invoke('projeto:escolher-pasta'),
   tarefasListar: () => ipcRenderer.invoke('tarefas:listar'),
   tarefaConcluir: (caminho, numero, texto) => ipcRenderer.invoke('tarefas:concluir', caminho, numero, texto),
+  historicoListar: (espaco) => ipcRenderer.invoke('historico:listar', espaco),
+  custoResumo: () => ipcRenderer.invoke('custo:resumo'),
   notaLer: (caminho) => ipcRenderer.invoke('nota:ler', caminho),
   notaNoObsidian: (caminho) => ipcRenderer.send('nota:obsidian', caminho),
   aoVaultMudou: (fn) => ouvir('vault:mudou', fn),
