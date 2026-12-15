@@ -230,7 +230,167 @@ function Paleta({ projetos, aoFechar, aoEscolher }) {
   );
 }
 
-function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoPorEspaco, totalEsperando, custoPorEspaco, servicos, aoAbrir, aoFechar, aoBuscar, aoNovo, aoRemover, aoRestaurar, modo }) {
+// ---------- Histórico do projeto ----------
+// As últimas conversas do projeto aberto (notas de Sessões/, com o resumo). Clicar abre a nota no canvas;
+// "Retomar" abre um terminal que continua a conversa (--resume).
+
+function dataCurta(data, inicio) {
+  const [, m, d] = String(data).split('-');
+  return d ? `${d}/${m}${inicio ? ` ${inicio}` : ''}` : '';
+}
+
+function PainelHistorico({ info, aoAcao }) {
+  const [sessoes, setSessoes] = useState(null);
+  const carregar = () => api.historicoListar(info.id).then(setSessoes).catch(() => setSessoes([]));
+  useEffect(() => {
+    setSessoes(null);
+    carregar();
+    return api.aoVaultMudou((mudados) => { if (mudados.some((m) => /^Sessões[\\/]/.test(m))) carregar(); });
+  }, [info.id]);
+
+  if (!sessoes) return <p className="dica">carregando…</p>;
+  if (!sessoes.length) return <p className="dica">Nenhuma conversa registrada{info.id === 'geral' ? '' : ` de ${info.nome}`} ainda. As sessões entram aqui quando terminam.</p>;
+  return (
+    <>
+      <p className="dica">{info.id === 'geral' ? 'Todas as conversas' : `Conversas de ${info.nome}`}, da mais recente. Clique para ver o resumo.</p>
+      {sessoes.map((s) => (
+        <div key={s.caminho} className="item-historico">
+          <button className="abrir-historico" onClick={() => aoAcao('nota', { caminho: s.caminho })} title="Abrir a nota da sessão no canvas">
+            <span className="titulo-historico">{s.titulo}</span>
+            <span className="meta">{dataCurta(s.data, s.inicio)}</span>
+            {s.resumo && <span className="resumo-historico">{s.resumo}</span>}
+          </button>
+          {s.sessionId && (
+            <button
+              className="retomar-historico"
+              title="Abrir um terminal que continua esta conversa"
+              onClick={() => aoAcao('retomar', { sessionId: s.sessionId, pasta: s.diretorio, titulo: s.titulo.slice(0, 40) })}
+            >↻ Retomar</button>
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+
+// ---------- Custo ----------
+// Preço de API equivalente das conversas do Claude Code no PC (todas as pastas), por dia e por projeto.
+
+const PERIODOS = [[7, '7 dias'], [30, '30 dias'], [90, '90 dias']];
+const tokensDe = (t) => t.entrada + t.saida + t.cacheLeitura + t.cacheEscrita;
+const milhoes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} bi` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} mi` : n >= 1000 ? `${Math.round(n / 1000)} mil` : String(n));
+const dinheiro = (v) => `$${v.toFixed(2)}`;
+
+function diasAte(n) {
+  const dias = [];
+  const d = new Date();
+  for (let i = n - 1; i >= 0; i--) {
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i);
+    dias.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`);
+  }
+  return dias;
+}
+
+function somar(linhas) {
+  return linhas.reduce((t, l) => ({
+    custo: t.custo + l.custo, entrada: t.entrada + l.entrada, saida: t.saida + l.saida,
+    cacheLeitura: t.cacheLeitura + l.cacheLeitura, cacheEscrita: t.cacheEscrita + l.cacheEscrita,
+  }), { custo: 0, entrada: 0, saida: 0, cacheLeitura: 0, cacheEscrita: 0 });
+}
+
+const detalheTokens = (t) => `${milhoes(tokensDe(t))} tokens: ${milhoes(t.entrada)} de entrada, ${milhoes(t.saida)} de saída, ${milhoes(t.cacheLeitura)} lidos do cache, ${milhoes(t.cacheEscrita)} gravados no cache`;
+
+function PainelCusto({ projetos, aoAbrir }) {
+  const [dados, setDados] = useState(null);
+  const [carregando, setCarregando] = useState(false);
+  const [periodo, setPeriodo] = useState(() => {
+    try { return Number(localStorage.getItem('kc:custo-periodo')) || 30; } catch { return 30; }
+  });
+  const carregar = () => {
+    setCarregando(true);
+    api.custoResumo().then((r) => { setDados(r); setCarregando(false); });
+  };
+  useEffect(carregar, []);
+  const escolherPeriodo = (n) => {
+    setPeriodo(n);
+    try { localStorage.setItem('kc:custo-periodo', String(n)); } catch {}
+  };
+
+  if (!dados) return <p className="dica">{carregando ? 'somando as conversas… (a primeira vez lê todas as transcrições e leva alguns segundos)' : ''}</p>;
+  if (dados.erro) return <><p className="erro">Não deu para calcular: {dados.erro}</p><button className="botao-novo-projeto" onClick={carregar}>Tentar de novo</button></>;
+
+  const dias = diasAte(periodo);
+  const noPeriodo = dados.linhas.filter((l) => l.dia >= dias[0]);
+  const total = somar(noPeriodo);
+  const hoje = somar(noPeriodo.filter((l) => l.dia === dias[dias.length - 1]));
+  const porDia = dias.map((dia) => ({ dia, ...somar(noPeriodo.filter((l) => l.dia === dia)) }));
+  const maiorDia = Math.max(...porDia.map((d) => d.custo), 0.01);
+  const grupos = new Map();
+  for (const l of noPeriodo) {
+    const chave = l.idProjeto || `pasta:${l.projeto}`;
+    if (!grupos.has(chave)) grupos.set(chave, { chave, nome: l.projeto, id: l.idProjeto, linhas: [] });
+    grupos.get(chave).linhas.push(l);
+  }
+  const porProjeto = [...grupos.values()].map((g) => ({ ...g, ...somar(g.linhas) })).filter((g) => g.custo >= 0.005).sort((a, b) => b.custo - a.custo);
+  const maiorProjeto = porProjeto[0]?.custo || 1;
+
+  return (
+    <div className="painel-custo">
+      <div className="periodos" role="group" aria-label="Período">
+        {PERIODOS.map(([n, rotulo]) => (
+          <button key={n} className={n === periodo ? 'ativo' : ''} aria-pressed={n === periodo} onClick={() => escolherPeriodo(n)}>{rotulo}</button>
+        ))}
+        <button className="atualizar-custo" onClick={carregar} disabled={carregando} title="Somar de novo (lê só o que mudou)">{carregando ? '…' : '↻'}</button>
+      </div>
+      <div className="totais-custo">
+        <div title={detalheTokens(total)}>
+          <span className="valor-custo">{dinheiro(total.custo)}</span>
+          <span className="meta">{milhoes(tokensDe(total))} tokens em {periodo} dias</span>
+        </div>
+        <div title={detalheTokens(hoje)}>
+          <span className="valor-custo pequeno">{dinheiro(hoje.custo)}</span>
+          <span className="meta">hoje</span>
+        </div>
+      </div>
+
+      <div className="titulo-grupo">Por dia</div>
+      <div className="barras-dia" role="img" aria-label={`Custo por dia nos últimos ${periodo} dias`}>
+        {porDia.map((d) => (
+          <div key={d.dia} className="coluna-dia" title={`${dataCurta(d.dia)}: ${dinheiro(d.custo)}\n${detalheTokens(d)}`}>
+            {d.custo > 0 && <div className="barra-dia" style={{ height: `${Math.max(2, (100 * d.custo) / maiorDia)}%` }} />}
+          </div>
+        ))}
+      </div>
+      <div className="eixo-dias"><span>{dataCurta(dias[0])}</span><span>maior dia: {dinheiro(Math.max(...porDia.map((d) => d.custo)))}</span><span>hoje</span></div>
+
+      <div className="titulo-grupo">Por projeto</div>
+      {porProjeto.length === 0 && <p className="dica">Nenhum uso neste período.</p>}
+      {porProjeto.map((g) => {
+        const p = g.id && projetos.find((x) => x.id === g.id);
+        return (
+          <button
+            key={g.chave}
+            className="linha-custo-projeto"
+            disabled={!p}
+            onClick={() => p && aoAbrir(p)}
+            title={`${g.nome}: ${dinheiro(g.custo)}\n${detalheTokens(g)}${p ? '\nClique para abrir o projeto' : '\nPasta sem projeto no vault'}`}
+          >
+            <span className="nome">{g.nome}</span>
+            <span className="valor">{dinheiro(g.custo)}</span>
+            <span className="trilho"><span style={{ width: `${(100 * g.custo) / maiorProjeto}%` }} /></span>
+          </button>
+        );
+      })}
+      <p className="dica">
+        Preço de API equivalente, o mesmo cálculo do custo das sessões (Opus 5.5: $4 entrada, $20 saída por milhão de tokens).
+        Na assinatura não há cobrança por token: serve para comparar dias e projetos.
+        {dados.semPreco?.length > 0 && ` Sem preço cadastrado (contam só os tokens): ${dados.semPreco.join(', ')}.`}
+      </p>
+    </div>
+  );
+}
+
+function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoPorEspaco, totalEsperando, custoPorEspaco, servicos, aoAbrir, aoFechar, aoBuscar, aoNovo, aoRemover, aoRestaurar, aoAcao, modo }) {
   const [aba, setAba] = useState('projetos');
   const [tarefas, setTarefas] = useState(null);
   const [soDoProjeto, setSoDoProjeto] = useState(true);
@@ -322,6 +482,8 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
       <div className="abas-lateral">
         <button className={aba === 'projetos' ? 'ativa' : ''} onClick={() => setAba('projetos')}>Projetos</button>
         <button className={aba === 'tarefas' ? 'ativa' : ''} onClick={() => setAba('tarefas')}>Tarefas</button>
+        <button className={aba === 'historico' ? 'ativa' : ''} onClick={() => setAba('historico')}>Histórico</button>
+        <button className={aba === 'custo' ? 'ativa' : ''} onClick={() => setAba('custo')}>Custo</button>
       </div>
       <div className="conteudo-lateral">
         {aba === 'projetos' && (
@@ -365,6 +527,8 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
             {tarefas && GRUPOS.every(([c]) => !filtrar(tarefas[c] || []).length) && <p className="dica">Nenhuma tarefa aberta{soDoProjeto && infoAtivo?.nota ? ' deste projeto' : ''}.</p>}
           </>
         )}
+        {aba === 'historico' && infoAtivo && <PainelHistorico info={infoAtivo} aoAcao={aoAcao} />}
+        {aba === 'custo' && <PainelCusto projetos={projetos} aoAbrir={aoAbrir} />}
       </div>
     </aside>
   );
@@ -546,6 +710,7 @@ function App() {
         aoNovo={() => setNovoProjeto(true)}
         aoRemover={remover}
         aoRestaurar={restaurar}
+        aoAcao={acao}
         modo={modo}
       />
       {paleta && <Paleta projetos={visiveis} aoFechar={() => setPaleta(false)} aoEscolher={escolher} />}

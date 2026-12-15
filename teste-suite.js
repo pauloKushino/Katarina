@@ -745,6 +745,75 @@ module.exports = async function suite(fase, c) {
     await chamar('/responder', { sessao: codigo, resposta: 'negar' });
   }
 
+  if (fase === 'historico') {
+    // Abas Histórico e Custo da barra lateral. Só lê o vault (Sessões/) e as transcrições: não grava nada lá.
+    const titulos = () => js(`[...document.querySelectorAll('.titulo-historico')].map((x) => x.textContent)`);
+    const sessoes = fs.readdirSync(path.join(VAULT, 'Sessões')).filter((f) => f.endsWith('.md')).sort();
+    const tituloDe = (arquivo) => (fs.readFileSync(path.join(VAULT, 'Sessões', arquivo), 'utf8').match(/^# (.+)$/m) || [])[1]?.trim();
+    const daSessao = (trecho) => sessoes.map(tituloDe).find((t) => t && t.includes(trecho));
+
+    await abrirProjeto('Geral');
+    await esperar(800);
+    checar('aba Histórico existe', await abaLateral('Histórico'));
+    await esperar(1500);
+    const geral = await titulos();
+    checar('Geral lista as conversas, a mais recente primeiro', geral.length > 0 && geral[0] === tituloDe(sessoes[sessoes.length - 1]), `${geral.length} itens; primeiro: ${geral[0]}`);
+    checar('item tem data e resumo', await js(`Boolean(document.querySelector('.item-historico .meta')?.textContent.match(/\\d\\d\\/\\d\\d/)) && Boolean(document.querySelector('.resumo-historico'))`));
+    await print('historico-1-geral');
+
+    // Projetos reais do vault: cada um só com as conversas dele.
+    const casos = [
+      ['n8n', 'Bot Telegram no n8n', 'GarimpaTech: Awin'],
+      ['GarimpaTech', 'GarimpaTech: Awin', 'Bot Telegram no n8n'],
+      ['Katarina Canvas', 'Katarina Canvas: abas', 'GarimpaTech: Awin'],
+    ];
+    for (const [projeto, tem, naoTem] of casos) {
+      const esperado = daSessao(tem);
+      const proibido = daSessao(naoTem);
+      if (!esperado || !(await abrirProjeto(projeto))) { console.log(`[suite] (pulado: ${projeto} ou a sessão "${tem}" não existe neste vault)`); continue; }
+      await esperar(1200);
+      await abaLateral('Histórico');
+      await esperar(1500);
+      const lista = await titulos();
+      checar(`${projeto}: tem "${tem}" e não tem "${naoTem}"`, lista.includes(esperado) && !lista.includes(proibido), lista.slice(0, 6).join(' | '));
+    }
+    checar('Katarina não leva as conversas do Katarina Canvas', await (async () => {
+      // Nome exato: "Katarina" também está em "Katarina Canvas".
+      if (!(await js(`(() => { const b = [...document.querySelectorAll('.item-projeto')].find((x) => x.querySelector('.nome')?.textContent === 'Katarina'); if (b) b.click(); return Boolean(b); })()`))) return true;
+      await esperar(1200);
+      await abaLateral('Histórico');
+      await esperar(1500);
+      return !(await titulos()).includes(daSessao('Katarina Canvas: abas'));
+    })());
+
+    const antes = (await tiposVisiveis()).split(',').filter((t) => t === 'nota').length;
+    await js(`document.querySelector('.abrir-historico')?.click()`);
+    await esperar(1500);
+    checar('clicar na conversa abre a nota no canvas', (await tiposVisiveis()).split(',').filter((t) => t === 'nota').length === antes + 1, await tiposVisiveis());
+    checar('conversa tem o botão Retomar', await js(`Boolean(document.querySelector('.retomar-historico'))`));
+    await print('historico-2-projeto');
+
+    checar('aba Custo existe', await abaLateral('Custo'));
+    let pronto = false;
+    for (let i = 0; i < 60 && !pronto; i++) { await esperar(1000); pronto = await js(`Boolean(document.querySelector('.valor-custo') || document.querySelector('.conteudo-lateral .erro'))`); }
+    const erro = await js(`document.querySelector('.conteudo-lateral .erro')?.textContent || ''`);
+    checar('Custo calcula sem erro', pronto && !erro, erro);
+    const barras = () => js(`document.querySelectorAll('.coluna-dia').length`);
+    await clicar('.periodos button', '30 dias');
+    await esperar(400);
+    checar('30 dias = 30 colunas', (await barras()) === 30, String(await barras()));
+    checar('total em dólar e lista por projeto', await js(`/^\\$\\d+\\.\\d\\d$/.test(document.querySelector('.valor-custo')?.textContent || '') && document.querySelectorAll('.linha-custo-projeto').length > 0`));
+    await clicar('.periodos button', '7 dias');
+    await esperar(400);
+    checar('7 dias = 7 colunas', (await barras()) === 7, String(await barras()));
+    const nProjetos = await js(`document.querySelectorAll('.linha-custo-projeto').length`);
+    const somaProjetos = await js(`[...document.querySelectorAll('.linha-custo-projeto .valor')].reduce((s, x) => s + Number(x.textContent.slice(1)), 0)`);
+    const total = await js(`Number(document.querySelector('.valor-custo').textContent.slice(1))`);
+    checar('soma dos projetos bate com o total (arredondamento)', Math.abs(somaProjetos - total) <= 0.01 * nProjetos + 0.01, `${somaProjetos.toFixed(2)} vs ${total}`);
+    await print('historico-3-custo');
+    await clicar('.periodos button', '30 dias');
+  }
+
   if (fase === 'projetos') {
     // Projeto novo pelo formulário, remover do canvas (a nota fica no vault) e restaurar.
     // No fim apaga só a nota que o próprio teste criou.
