@@ -3,17 +3,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlowProvider } from '@xyflow/react';
-import '@astryxdesign/theme-matcha/fonts.css';
-import '@astryxdesign/theme-stone/fonts.css';
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/chakra-petch/500.css';
+import '@fontsource/chakra-petch/600.css';
 import '@astryxdesign/core/reset.css';
 import '@astryxdesign/core/astryx.css';
-import '@astryxdesign/theme-matcha/theme.css';
 import '@astryxdesign/theme-stone/theme.css';
 import { Theme } from '@astryxdesign/core/theme';
-import { matchaTheme } from '@astryxdesign/theme-matcha/built';
 import { stoneTheme } from '@astryxdesign/theme-stone/built';
 import { api, LARGURA_TERM, ALTURA_TERM, formatarCusto, ModoContexto } from './blocos.jsx';
 import { Espaco, TIPO_ARRASTO_TAREFA } from './espaco.jsx';
+import { Olho } from './olho.jsx';
 
 const GERAL = { id: 'geral', nome: 'Geral', pasta: null, nota: null, tag: null };
 
@@ -22,31 +24,6 @@ const Hamburguer = () => (
     <path d="M3 4.5h10M3 8h10M3 11.5h10" />
   </svg>
 );
-
-// Tema: Matcha no modo claro e Stone no escuro. Por padrão segue o Windows.
-const MODOS = { sistema: 'Sistema', claro: 'Claro', escuro: 'Escuro' };
-const PROXIMO_MODO = { sistema: 'claro', claro: 'escuro', escuro: 'sistema' };
-const ICONE_MODO = { sistema: '◐', claro: '☀', escuro: '☾' };
-
-function useModo() {
-  const [preferencia, setPreferencia] = useState(() => {
-    try { return MODOS[localStorage.getItem('kc:modo')] ? localStorage.getItem('kc:modo') : 'sistema'; } catch { return 'sistema'; }
-  });
-  const escuroQuery = window.matchMedia('(prefers-color-scheme: dark)');
-  const [sistemaEscuro, setSistemaEscuro] = useState(escuroQuery.matches);
-  useEffect(() => {
-    const mudou = (e) => setSistemaEscuro(e.matches);
-    escuroQuery.addEventListener('change', mudou);
-    return () => escuroQuery.removeEventListener('change', mudou);
-  }, []);
-  const trocar = () => {
-    const proximo = PROXIMO_MODO[preferencia];
-    setPreferencia(proximo);
-    try { localStorage.setItem('kc:modo', proximo); } catch {}
-  };
-  const escuro = preferencia === 'escuro' || (preferencia === 'sistema' && sistemaEscuro);
-  return { preferencia, modo: escuro ? 'dark' : 'light', trocar };
-}
 
 const GRUPOS = [
   ['atrasadas', 'Atrasadas'],
@@ -224,7 +201,7 @@ function Paleta({ projetos, aoFechar, aoEscolher }) {
           {buscando && <p className="dica">buscando nas notas e conversas…</p>}
           {!buscando && q.length >= 2 && itens.length === 0 && <p className="dica">nada encontrado</p>}
         </div>
-        <div className="rodape-paleta">↑↓ escolher · Enter abrir · Esc fechar · Ctrl+1…9 projetos · Ctrl+Shift+N nova sessão · Ctrl+Shift+E sessão esperando</div>
+        <div className="rodape-paleta">↑↓ escolher · Enter abrir · Esc fechar · Ctrl+1…9 projetos · Ctrl+Shift+N nova sessão · Ctrl+Shift+E o que espera você</div>
       </div>
     </div>
   );
@@ -390,7 +367,7 @@ function PainelCusto({ projetos, aoAbrir }) {
   );
 }
 
-function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoPorEspaco, totalEsperando, custoPorEspaco, servicos, aoAbrir, aoFechar, aoBuscar, aoNovo, aoRemover, aoRestaurar, aoAcao, modo }) {
+function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoPorEspaco, totalEsperando, custoPorEspaco, servicos, aoAbrir, aoFechar, aoBuscar, aoNovo, aoRemover, aoRestaurar, aoAcao, estado }) {
   const [aba, setAba] = useState('projetos');
   const [tarefas, setTarefas] = useState(null);
   const [soDoProjeto, setSoDoProjeto] = useState(true);
@@ -426,7 +403,7 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
     <button className={`item-projeto ${p.id === ativo ? 'ativo' : ''} ${abertos.includes(p.id) ? 'aberto' : ''}`} onClick={() => aoAbrir(p)}>
       <span className="nome">{p.nome}</span>
       {custoPorEspaco[p.id] > 0 && <span className="custo-projeto" title="custo das sessões abertas neste projeto">{formatarCusto(custoPorEspaco[p.id])}</span>}
-      {esperandoPorEspaco[p.id] > 0 && <span className="selo-espera" title="sessões esperando você">{esperandoPorEspaco[p.id]}</span>}
+      {esperandoPorEspaco[p.id] > 0 && <span className="selo-espera" title="conversas e vídeos esperando você">{esperandoPorEspaco[p.id]}</span>}
       {p.servico && servicos[p.id] && <span className={`bolinha-servico ${servicos[p.id].replace(' ', '-')}`} title={`${p.servico}: ${servicos[p.id]}`} />}
       <span className={`meta ${p.pastaExiste === false ? 'erro' : ''}`}>
         {p.id === 'geral' ? 'pasta da Katarina'
@@ -469,14 +446,9 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
   return (
     <aside className="lateral">
       <div className="topo-lateral">
-        <span className="marca">◆ Katarina Canvas</span>
-        {totalEsperando > 0 && <span className="selo-espera grande" title="sessões esperando você (Ctrl+Shift+E vai até elas)">{totalEsperando} esperando</span>}
-        <button
-          className="botao-modo"
-          aria-label={`Tema: ${MODOS[modo.preferencia]}`}
-          title={`Tema: ${MODOS[modo.preferencia]} (clique: Sistema → Claro → Escuro)`}
-          onClick={modo.trocar}
-        >{ICONE_MODO[modo.preferencia]}</button>
+        <Olho estado={estado} tamanho={34} />
+        <span className="marca">Katarina</span>
+        {totalEsperando > 0 && <span className="selo-espera grande" title="Conversas e vídeos esperando você (Ctrl+Shift+E vai até eles)">{totalEsperando} esperando</span>}
       </div>
       <button className="botao-busca" onClick={aoBuscar}>⌕ Buscar <kbd>Ctrl+K</kbd></button>
       <div className="abas-lateral">
@@ -544,7 +516,7 @@ function App() {
   const [terminais, setTerminais] = useState({}); // id do espaço -> ids dos terminais
   const [servicos, setServicos] = useState({}); // id do espaço -> estado do serviço do projeto (último visto)
   const carregarProjetos = () => api.projetosListar().then(setProjetos).catch(() => {});
-  const modo = useModo();
+  const [espera, setEspera] = useState({}); // id do espaço -> { midias: ids sem OK, trabalhando: sessões ocupadas }
 
   useEffect(() => {
     api.espacosLer().then((e) => {
@@ -605,6 +577,7 @@ function App() {
       return p.id === ativo && !resto.includes('geral') ? [...resto, 'geral'] : resto;
     });
     setTerminais((t) => ({ ...t, [p.id]: [] }));
+    setEspera((v) => ({ ...v, [p.id]: undefined }));
     api.espacoFechar(p.id);
   };
 
@@ -644,6 +617,7 @@ function App() {
   const rodizio = useRef(0);
   const proximaEsperando = () => {
     const lista = Object.entries(terminais).flatMap(([e, ids]) => ids.filter((i) => avisos[i]).map((i) => ({ e, i, p: avisos[i] === 'permissao' ? 0 : 1 })))
+      .concat(Object.entries(espera).flatMap(([e, v]) => (v?.midias || []).map((i) => ({ e, i, p: 2 }))))
       .sort((a, b) => a.p - b.p);
     if (!lista.length) return;
     const alvo = lista[rodizio.current++ % lista.length];
@@ -684,15 +658,17 @@ function App() {
   atual.current.irPara = irPara;
 
   const aoMudarTerminais = useRef((idEspaco, ids) => setTerminais((t) => ({ ...t, [idEspaco]: ids }))).current;
-  const esperandoPorEspaco = Object.fromEntries(Object.entries(terminais).map(([e, ids]) => [e, ids.filter((i) => avisos[i]).length]));
+  const esperandoPorEspaco = Object.fromEntries(Object.entries(terminais).map(([e, ids]) => [e, ids.filter((i) => avisos[i]).length + (espera[e]?.midias.length || 0)]));
+  const aoMudarEspera = useRef((idEspaco, v) => setEspera((x) => ({ ...x, [idEspaco]: v }))).current;
+  const alguemTrabalha = Object.values(espera).some((v) => v?.trabalhando > 0);
   const totalEsperando = Object.values(esperandoPorEspaco).reduce((s, n) => s + n, 0);
   // Custo das sessões abertas de cada espaço (terminais fechados saem da conta).
   const custoPorEspaco = Object.fromEntries(Object.entries(terminais).map(([e, ids]) => [e, ids.reduce((s, i) => s + (custos[i] || 0), 0)]));
 
   if (!salvos) return <div className="app carregando">abrindo…</div>;
   return (
-    <Theme theme={modo.modo === 'dark' ? stoneTheme : matchaTheme} mode={modo.modo}>
-    <ModoContexto.Provider value={modo.modo}>
+    <Theme theme={stoneTheme} mode="dark">
+    <ModoContexto.Provider value="dark">
     <div className="app">
       <BarraLateral
         projetos={visiveis}
@@ -711,7 +687,7 @@ function App() {
         aoRemover={remover}
         aoRestaurar={restaurar}
         aoAcao={acao}
-        modo={modo}
+        estado={totalEsperando ? 'espera' : alguemTrabalha ? 'trabalhando' : 'livre'}
       />
       {paleta && <Paleta projetos={visiveis} aoFechar={() => setPaleta(false)} aoEscolher={escolher} />}
       {novoProjeto && <NovoProjeto aoFechar={() => setNovoProjeto(false)} aoCriar={criarProjeto} />}
@@ -722,7 +698,7 @@ function App() {
           return (
             <div key={id} className="caixa-espaco" style={{ display: id === ativo ? 'flex' : 'none' }}>
               <ReactFlowProvider>
-                <Espaco id={id} info={info} salvo={salvos.espacos[id]} ativo={id === ativo} aoMudarTerminais={aoMudarTerminais} />
+                <Espaco id={id} info={info} salvo={salvos.espacos[id]} ativo={id === ativo} aoMudarTerminais={aoMudarTerminais} aoMudarEspera={aoMudarEspera} />
               </ReactFlowProvider>
             </div>
           );
