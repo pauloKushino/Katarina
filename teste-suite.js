@@ -824,6 +824,15 @@ module.exports = async function suite(fase, c) {
   }
 
   if (fase === 'projetos') {
+    // Nota com "Projeto: [[Outro - parte]]" entra no projeto Outro, em vez de virar um projeto novo na barra.
+    const parte = path.join(VAULT, 'Projetos', 'zz serie kc - plano.md');
+    fs.writeFileSync(parte, '---\ntipo: projeto\n---\nProjeto: [[Historinhas animadas - RETOMADA]]\n');
+    try {
+      const lista = await js('window.canvas.projetosListar()');
+      checar('série de um projeto não vira outro projeto', !lista.some((p) => p.nome === 'zz serie kc') && lista.find((p) => p.nome === 'Historinhas animadas')?.notas.includes('Projetos/zz serie kc - plano.md'), lista.map((p) => p.nome).join(' | '));
+    } finally {
+      fs.unlinkSync(parte);
+    }
     // Projeto novo pelo formulário, remover do canvas (a nota fica no vault) e restaurar.
     // No fim apaga só a nota que o próprio teste criou.
     const nome = 'zz Projeto KC';

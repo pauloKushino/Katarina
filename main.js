@@ -1193,7 +1193,8 @@ function ultimaSessaoNaPasta(pasta) {
   return maior || null;
 }
 
-// Um item por projeto. O projeto de uma nota é o "projeto:" do frontmatter ou o começo do nome antes de " - "
+// Um item por projeto. O projeto de uma nota é o "projeto:" do frontmatter, a linha "Projeto: [[nota]]" do texto (uma
+// série ou plano dentro de um projeto não vira outro projeto) ou o começo do nome antes de " - "
 // ("GarimpaTech - regras…" é do GarimpaTech). A nota principal é a de nome igual ao do projeto: dela vêm
 // "pasta:" (código do projeto) e "tag:" (das tarefas; padrão: o nome sem espaços nem acentos).
 ipcMain.handle('projetos:listar', () => listarProjetos());
@@ -1205,7 +1206,8 @@ async function listarProjetos() {
     const caminho = vault.relativo(abs);
     const texto = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
     const nome = path.basename(caminho, '.md');
-    const projeto = String(vault.propriedade(texto, 'projeto') || nome.split(' - ')[0]).trim();
+    const ligado = texto.match(/^Projeto: \[\[(?:[^\]|#]*\/)?([^\]|#/]+)/m)?.[1];
+    const projeto = String(vault.propriedade(texto, 'projeto') || (ligado || nome).split(' - ')[0]).trim();
     if (!porProjeto.has(projeto)) porProjeto.set(projeto, []);
     porProjeto.get(projeto).push({ caminho, nome, texto, editada: fs.statSync(abs).mtimeMs });
   }
