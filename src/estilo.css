@@ -478,3 +478,22 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #120e
 /* Janela estreita: a pasta sai da barra (a sessão nova usa a do projeto) */
 @media (max-width: 1240px) { .barra input.pasta { display: none; } .barra > button.discreto { padding: 0 8px; } }
 .conteudo-lateral, .corpo-nota, .corpo-git, .eventos, .fila, .notas-midia { scrollbar-width: thin; scrollbar-color: var(--color-border-emphasized) transparent; }
+
+/* Vídeos em render: barras no pé da barra lateral */
+.renders { flex: none; max-height: 40%; overflow-y: auto; padding: 10px 14px; border-top: 1px solid var(--color-border); display: flex; flex-direction: column; gap: 12px; }
+.linha-render { display: flex; align-items: center; gap: 6px; }
+.linha-render .nome { flex: 1; min-width: 0; padding: 0; background: none; border: none; text-align: left; color: var(--color-text-primary); font: 600 13px/1.3 var(--font-family-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.linha-render .nome:disabled { cursor: default; }
+.linha-render .nome:not(:disabled):hover { text-decoration: underline; }
+.linha-render .pct { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tirar-render { background: none; border: none; padding: 0 4px; color: var(--color-text-secondary); font: 16px/1 var(--font-family-body); cursor: pointer; }
+.tirar-render:hover { color: var(--color-text-primary); }
+.trilho-render { height: 6px; margin: 6px 0 4px; border-radius: 3px; background: var(--color-background-muted); overflow: hidden; }
+.trilho-render span { display: block; height: 100%; border-radius: 3px; background: var(--color-accent); transition: width .4s; }
+.render .meta { font-size: 12px; line-height: 1.35; color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.render.r-pronto .trilho-render span { background: var(--color-text-success); }
+.render.r-pronto .meta { color: var(--color-text-success); }
+.render.r-parado .trilho-render span { background: var(--color-text-warning); }
+.render.r-parado .meta { color: var(--color-text-warning); }
+.render.r-erro .trilho-render span { background: var(--color-text-error); }
+.render.r-erro .meta { color: var(--color-text-error); }

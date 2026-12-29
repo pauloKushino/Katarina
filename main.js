@@ -8,6 +8,7 @@ const { pathToFileURL } = require('url');
 const pty = require('@lydell/node-pty');
 const conversa = require('./conversa.js');
 const midia = require('./midia.js');
+const renders = require('./renders.js');
 
 const KATARINA_DIR = 'C:\\Users\\User\\Katarina';
 const VAULT = (() => {
@@ -22,6 +23,7 @@ const PROJETOS_DIR = path.join(CLAUDE_DIR, 'projects');
 const TESTE = Boolean(process.env.KC_TESTE);
 // KC_TEMA=light|dark força o modo de cor do sistema (para testar os dois temas sem mexer no Windows).
 if (process.env.KC_TEMA) nativeTheme.themeSource = process.env.KC_TEMA;
+const PASTA_RENDERS = TESTE ? path.join(os.tmpdir(), 'katarina-canvas-teste-renders') : path.join(KATARINA_DIR, 'dados', 'renders');
 // Perfis do Chrome: o do espaço Geral (o mesmo do MCP "navegador" fora do canvas) e um por projeto.
 const PERFIL_GERAL = TESTE ? path.join(os.tmpdir(), 'katarina-canvas-teste-chrome') : 'C:\\Users\\User\\Katarina\\dados\\navegador';
 const PERFIS_PROJETOS = TESTE ? path.join(os.tmpdir(), 'katarina-canvas-teste-chrome-espacos') : 'C:\\Users\\User\\Katarina\\dados\\navegador-espacos';
@@ -1825,6 +1827,10 @@ function vigiarVault() {
   }
 }
 
+// ---------- Progresso dos renders (renders.js) ----------
+ipcMain.handle('renders:listar', () => renders.listar(PASTA_RENDERS));
+ipcMain.on('renders:remover', (_e, id) => renders.remover(PASTA_RENDERS, id));
+
 // ---------- API local: a Katarina abre sessões no canvas ----------
 // Só em 127.0.0.1 e com token: a ferramenta canvas_abrir_sessao lê porta e token de dados/canvas.json.
 // O cabeçalho próprio também impede que uma página da web (que não sabe o token) chame a API.
@@ -2048,7 +2054,7 @@ async function rodarTeste(pasta) {
   if (process.env.KC_TESTE_SUITE) {
     try {
       await require('./teste-suite.js')(process.env.KC_TESTE_SUITE, {
-        janela, terminais, definirAviso, receberEvento, esperar, print, VAULT, navegadores, avisosDeTeste, anotarArquivo,
+        janela, terminais, definirAviso, receberEvento, esperar, print, VAULT, navegadores, avisosDeTeste, anotarArquivo, PASTA_RENDERS,
       });
     } catch (e) {
       console.log('[suite] ERRO (a bateria parou):', e.stack || e.message);
@@ -2085,7 +2091,7 @@ async function rodarTeste(pasta) {
 if (TESTE) {
   const pastaTeste = path.join(os.tmpdir(), 'katarina-canvas-teste');
   if (process.env.KC_TESTE_LIMPAR) {
-    for (const p of [pastaTeste, PERFIL_GERAL, PERFIS_PROJETOS]) fs.rmSync(p, { recursive: true, force: true });
+    for (const p of [pastaTeste, PERFIL_GERAL, PERFIS_PROJETOS, PASTA_RENDERS]) fs.rmSync(p, { recursive: true, force: true });
   }
   app.setPath('userData', pastaTeste);
 }
@@ -2110,6 +2116,7 @@ app.whenReady().then(() => {
   iniciarApi();
   vigiarVault();
   criarJanela();
+  renders.vigiar(PASTA_RENDERS, (lista) => enviar('renders:mudou', lista));
   setInterval(atualizarSessoes, 1500);
   setInterval(atualizarAgentes, 1000);
   setInterval(hibernarOciosos, Math.min(60000, HIBERNAR_DEPOIS));

@@ -1070,6 +1070,61 @@ module.exports = async function suite(fase, c) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
+  if (fase === 'renders') {
+    // Barra de progresso: um render de mentira por pasta (com quadro vazio e quadro de fora) e um por passo.
+    const { pathToFileURL } = require('url');
+    process.env.KATARINA_RENDERS = c.PASTA_RENDERS;
+    const prog = await import(pathToFileURL('C:/Users/User/Katarina/lib/progresso.mjs').href);
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'kc-teste-renders-'));
+    const quadro = (n, texto = 'x') => fs.writeFileSync(path.join(dir, `q-${String(n).padStart(4, '0')}.png`), texto);
+    const tela = () => js(`document.querySelector('.renders')?.innerText || ''`);
+    const barra = () => js(`document.querySelector('.trilho-render')?.getAttribute('aria-valuenow')`);
+    checar('sem render, sem barra', (await tela()) === '');
+    prog.iniciar({ nome: 'Episódio de teste', alvo: dir, de: 1, ate: 20 });
+    for (let i = 1; i <= 4; i++) quadro(i);
+    quadro(5, ''); // reservado pelo Blender, ainda vazio
+    quadro(99); // fora da faixa
+    await esperar(2500);
+    const t1 = await tela();
+    checar('conta só quadros prontos da faixa', t1.includes('4 de 20 quadros') && (await barra()) === '20', t1);
+    checar('sem ritmo ainda, não inventa tempo', t1.includes('calculando'), t1);
+    quadro(5);
+    for (let i = 6; i <= 10; i++) quadro(i);
+    await esperar(2500);
+    const t2 = await tela();
+    checar('avança e estima o tempo', t2.includes('10 de 20 quadros') && t2.includes('faltam'), t2);
+    prog.iniciar({ nome: 'Por passo', alvo: path.join(dir, 'video.mp4'), total: 200 });
+    prog.passo(path.join(dir, 'video.mp4'), 50);
+    await esperar(2500);
+    checar('dois renders ao mesmo tempo', (await js(`document.querySelectorAll('.render').length`)) === 2 && (await tela()).includes('50 de 200'), await tela());
+    await print('renders');
+    for (let i = 11; i <= 20; i++) quadro(i);
+    await esperar(2500);
+    checar('quadros completos: montando', (await tela()).includes('montando o vídeo'), await tela());
+    prog.fim(dir);
+    prog.fim(path.join(dir, 'video.mp4'), 'faltou memória');
+    await esperar(2500);
+    const t3 = await tela();
+    checar('mostra pronto e erro', t3.includes('pronto') && t3.includes('faltou memória'), t3);
+    await print('renders-fim');
+    await js(`document.querySelectorAll('.tirar-render').forEach((b) => b.click())`);
+    await esperar(2500);
+    checar('× tira a barra e não apaga os quadros', (await tela()) === '' && fs.readdirSync(dir).length === 21);
+
+    // Parado, volta a andar e some: direto no módulo, com o relógio adiantado.
+    const renders = require('./renders.js');
+    const pasta = path.join(dir, 'registros');
+    fs.mkdirSync(pasta);
+    fs.writeFileSync(path.join(pasta, 'abc123.json'), JSON.stringify({ nome: 'p', alvo: dir, de: 1, ate: 30, inicio: 1 }));
+    const agora = Date.now();
+    await renders.listar(pasta, agora);
+    checar('3 min sem quadro novo: parado', (await renders.listar(pasta, agora + 200000))[0]?.estado === 'parado');
+    quadro(21);
+    checar('quadro novo: volta a renderizar', (await renders.listar(pasta, agora + 210000))[0]?.estado === 'renderizando');
+    checar('parado por 2 h some', (await renders.listar(pasta, agora + 3 * 3600000)).length === 0);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
   if (fase === 'layout') {
     // Responsividade: clica em cada controle da barra, da lateral e dos blocos, nos dois modos e em larguras
     // diferentes, e confere que nada muda de tamanho, vaza da barra ou corta texto. KC_LAYOUT_VOLTAS repete.

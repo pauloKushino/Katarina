@@ -16,6 +16,7 @@ import { stoneTheme } from '@astryxdesign/theme-stone/built';
 import { api, LARGURA_TERM, ALTURA_TERM, formatarCusto, ModoContexto } from './blocos.jsx';
 import { Espaco, TIPO_ARRASTO_TAREFA } from './espaco.jsx';
 import { Olho } from './olho.jsx';
+import { Renders } from './renders.jsx';
 
 const GERAL = { id: 'geral', nome: 'Geral', pasta: null, nota: null, tag: null };
 
@@ -502,6 +503,7 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
         {aba === 'historico' && infoAtivo && <PainelHistorico info={infoAtivo} aoAcao={aoAcao} />}
         {aba === 'custo' && <PainelCusto projetos={projetos} aoAbrir={aoAbrir} />}
       </div>
+      <Renders projetos={projetos} aoAbrir={aoAbrir} />
     </aside>
   );
 }
