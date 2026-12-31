@@ -10,8 +10,9 @@
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.25",
-    "@astryxdesign/theme-matcha": "^0.7.25",
     "@astryxdesign/theme-stone": "^0.7.25",
+    "@fontsource/chakra-petch": "^6.0.0",
+    "@fontsource/ibm-plex-sans": "^6.0.0",
     "@lydell/node-pty": "^1.2.0-beta.18",
     "@stylexjs/stylex": "^0.19.2",
     "@xterm/addon-fit": "^0.11.0",

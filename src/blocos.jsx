@@ -5,18 +5,24 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { api, novoId, AcoesContexto } from './base.js';
+import { Conversa } from './conversa.jsx';
+import { BlocoMidia } from './midia.jsx';
+import { BlocoOlho } from './olho.jsx';
+import { BotoesBloco } from './navegar.jsx';
 import '@xyflow/react/dist/style.css';
 import '@xterm/xterm/css/xterm.css';
 
 export const PASTA_PADRAO = 'C:\\Users\\User\\Katarina';
 export const LARGURA_TERM = 760;
 export const ALTURA_TERM = 480;
+// A conversa com a Katarina é um chat em pé; os outros terminais seguem deitados.
+export const LARGURA_CHAT = 460;
+export const ALTURA_CHAT = 740;
 export const LARGURA_AG = 380;
 export const ALTURA_AG = 240;
 
-export const api = window.canvas;
-let contador = 0;
-export const novoId = (prefixo = 't') => `${prefixo}${Date.now().toString(36)}${contador++}`;
+export { api, novoId };
 
 // Cada espaço de trabalho fica montado (as sessões seguem rodando) mesmo escondido; os blocos leem daqui
 // se o espaço deles é o que está na tela.
@@ -61,6 +67,16 @@ function BlocoTerminal({ id, data, selected }) {
   const { deleteElements } = useReactFlow();
   const { ativo, id: espaco } = useContext(EspacoContexto);
   const [verArquivos, setVerArquivos] = useState(false);
+  // Sessão da Katarina: chat na frente e o terminal rodando atrás. Os outros terminais não têm chat.
+  const temChat = data.comando === 'claude';
+  const [verTerminal, setVerTerminal] = useState(!temChat);
+  const verTerminalRef = useRef(verTerminal);
+  verTerminalRef.current = verTerminal;
+  const campo = useRef(null);
+  const termRef = useRef(null);
+  const { mostrar } = useContext(AcoesContexto);
+  const focarBloco = () => (verTerminalRef.current ? termRef.current : campo.current)?.focus();
+  const trocarVista = (ver) => { setVerTerminal(ver); setTimeout(focarBloco, 80); };
 
   useEffect(() => {
     const term = new Terminal({
@@ -68,8 +84,9 @@ function BlocoTerminal({ id, data, selected }) {
       fontSize: 13,
       cursorBlink: true,
       scrollback: 5000,
-      theme: { background: '#0e0f12', foreground: '#d8dee9', cursor: '#c792ea', selectionBackground: '#3b4252' },
+      theme: { background: '#0c090e', foreground: '#ece9ee', cursor: '#e0476f', selectionBackground: '#5a1230' },
     });
+    termRef.current = term;
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(caixa.current);
@@ -105,15 +122,17 @@ function BlocoTerminal({ id, data, selected }) {
     obs.observe(caixa.current);
     // Só pega o teclado quando foi o usuário que abriu, no espaço que está na tela (uma sessão aberta pela
     // Katarina, ou num espaço escondido, não pode desviar o que ele está digitando em outro terminal).
-    if (ativo && !data.semFoco) setTimeout(() => term.focus(), 50);
+    if (ativo && !data.semFoco) setTimeout(focarBloco, 50);
     // Atalho "próxima sessão esperando" e clique na notificação: o espaço centraliza o bloco e pede o foco.
-    const focar = (ev) => { if (ev.detail === id) term.focus(); };
+    const focar = (ev) => { if (ev.detail === id) focarBloco(); };
     window.addEventListener('kc:focar-terminal', focar);
     // Resposta pelo celular: a API do canvas lê o fim da tela deste terminal (texto puro, sem cores).
     const pararTela = api.aoPedirTela((pedido, idTerm, n) => {
       if (idTerm !== id) return;
       const b = term.buffer.active;
-      const fim = b.baseY + term.rows;
+      // O fim do texto, não o da tela: num bloco alto, uma conversa curta fica toda no começo.
+      let fim = b.baseY + term.rows;
+      while (fim > 0 && !b.getLine(fim - 1)?.translateToString(true).trim()) fim--;
       const linhas = [];
       for (let i = Math.max(0, fim - n); i < fim; i++) linhas.push(b.getLine(i)?.translateToString(true) ?? '');
       api.devolverTela(pedido, linhas);
@@ -130,23 +149,25 @@ function BlocoTerminal({ id, data, selected }) {
   }, []);
 
   const s = data.sessao;
-  const status = data.encerrado ? 'encerrado' : s ? (s.status === 'busy' ? 'trabalhando' : 'ociosa') : data.comando === 'claude' ? 'sem claude' : 'terminal';
+  const status = data.encerrado ? 'encerrado' : s ? (s.status === 'busy' ? 'trabalhando' : 'ociosa') : data.comando === 'claude' ? 'abrindo' : 'terminal';
   const aviso = data.aviso?.tipo; // 'permissao' | 'vez' | undefined
   const textoAviso = aviso === 'permissao' ? 'precisa de você' : aviso === 'vez' ? 'sua vez' : status;
   return (
     <div className={`bloco terminal ${selected ? 'selecionado' : ''} ${aviso ? `esperando-${aviso}` : ''}`}>
-      <NodeResizer minWidth={420} minHeight={240} isVisible={selected} color="#c792ea" />
+      <NodeResizer minWidth={420} minHeight={240} isVisible={selected} color="#e0476f" />
       <div className="cabecalho">
         <span className={`ponto ${aviso ? `aviso-${aviso}` : status}`} />
         <strong>{data.titulo}</strong>
-        <span className="sub">{s?.nome || data.cwd}</span>
-        {data.uso && <span className="uso" title={descreverUso(data.uso)}>{resumirUso(data.uso)}</span>}
+        <span className="sub" title={data.cwd}>{verTerminal ? s?.nome || data.cwd : ''}</span>
+        {verTerminal && data.uso && <span className="uso" title={descreverUso(data.uso)}>{resumirUso(data.uso)}</span>}
         {data.arquivos?.length > 0 && (
           <button className="arquivos nodrag" title="Arquivos que esta sessão criou ou editou" onClick={() => setVerArquivos((v) => !v)}>
             ✎ {data.arquivos.length}
           </button>
         )}
-        <span className="sub direita" title={data.aviso?.mensagem || ''}>{textoAviso}</span>
+        <span className="sub direita" title={[data.aviso?.mensagem, data.uso && descreverUso(data.uso)].filter(Boolean).join('\n')}>{textoAviso}</span>
+        {temChat && <button className="link nodrag" onClick={() => trocarVista(!verTerminal)}>{verTerminal ? 'Ver conversa' : 'Ver terminal'}</button>}
+        <BotoesBloco id={id} preso={data.preso} />
         <button className="fechar nodrag" title="Fechar sessão" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
       {verArquivos && data.arquivos?.length > 0 && (
@@ -158,7 +179,11 @@ function BlocoTerminal({ id, data, selected }) {
           ))}
         </div>
       )}
-      <div className="corpo-terminal nodrag nowheel nopan" ref={caixa} />
+      {/* O terminal nunca sai da página: o chat lê a tela dele (permissões) e ele precisa de um tamanho de verdade. */}
+      <div className="corpo-sessao">
+        <div className={`corpo-terminal nodrag nowheel nopan ${verTerminal ? '' : 'atras'}`} ref={caixa} />
+        {temChat && !verTerminal && <Conversa id={id} data={data} campo={campo} aoVerTerminal={() => trocarVista(true)} aoMostrar={(c) => mostrar(c, id)} />}
+      </div>
       {/* direita: subagentes e navegador; baixo/cima: sessão que abriu outra sessão */}
       <Handle type="source" position={Position.Right} id="direita" />
       <Handle type="source" position={Position.Bottom} id="baixo" />
@@ -179,13 +204,14 @@ function BlocoAgente({ id, data, selected }) {
 
   return (
     <div className={`bloco agente ${data.status} ${selected ? 'selecionado' : ''}`}>
-      <NodeResizer minWidth={260} minHeight={140} isVisible={selected} color="#82aaff" />
+      <NodeResizer minWidth={260} minHeight={140} isVisible={selected} color="#e0476f" />
       <Handle type="target" position={Position.Left} />
       <Handle type="source" position={Position.Right} id="direita" />
       <div className="cabecalho">
         <span className={`ponto ${data.status}`} />
         <strong>{data.tipo}</strong>
         <span className="sub direita">{data.status === 'concluido' ? 'concluído' : 'rodando'}</span>
+        <BotoesBloco id={id} preso={data.preso} />
         <button className="fechar nodrag" title="Tirar do canvas" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
       {data.titulo && <div className="titulo-agente">{data.titulo}</div>}
@@ -207,7 +233,7 @@ const TECLAS_ESPECIAIS = new Set([
 ]);
 const BOTOES = ['left', 'middle', 'right'];
 
-function BlocoNavegador({ id: idNo, selected }) {
+function BlocoNavegador({ id: idNo, data, selected }) {
   const img = useRef(null);
   const tela = useRef(null);
   const { deleteElements } = useReactFlow();
@@ -345,7 +371,7 @@ function BlocoNavegador({ id: idNo, selected }) {
 
   return (
     <div className={`bloco navegador ${selected ? 'selecionado' : ''}`}>
-      <NodeResizer minWidth={420} minHeight={300} isVisible={selected} color="#f78c6c" />
+      <NodeResizer minWidth={420} minHeight={300} isVisible={selected} color="#e0476f" />
       <Handle type="target" position={Position.Left} />
       <div className="cabecalho">
         <span className={`ponto ${estado === 'ok' ? 'ociosa' : 'encerrado'}`} />
@@ -365,7 +391,9 @@ function BlocoNavegador({ id: idNo, selected }) {
           ))}
           <button className="nova-aba" title="Nova aba" onClick={() => { nav.novaAba(); setTimeout(() => campoEndereco.current?.focus(), 300); }}>+</button>
         </div>
-        <button className="fechar nodrag direita" title="Fechar o navegador (abra de novo em Apps)" onClick={() => deleteElements({ nodes: [{ id: idNo }] })}>×</button>
+        <span className="direita" />
+        <BotoesBloco id={idNo} preso={data.preso} />
+        <button className="fechar nodrag" title="Fechar o navegador (abra de novo em Apps)" onClick={() => deleteElements({ nodes: [{ id: idNo }] })}>×</button>
       </div>
       <div className="barra-nav nodrag">
         <button title="Voltar" onClick={nav.voltar}>←</button>
@@ -471,7 +499,7 @@ function BlocoNota({ id, data, selected }) {
   const html = nota === undefined ? '<p class="vazio">carregando…</p>' : nota === null ? '<p class="vazio">nota não encontrada</p>' : renderizarNota(nota.texto);
   return (
     <div className={`bloco nota ${selected ? 'selecionado' : ''} ${rascunho != null ? 'editando' : ''}`}>
-      <NodeResizer minWidth={280} minHeight={160} isVisible={selected} color="#c3e88d" />
+      <NodeResizer minWidth={280} minHeight={160} isVisible={selected} color="#e0476f" />
       <Handle type="target" position={Position.Left} id="esquerda" />
       <div className="cabecalho">
         <span className="ponto nota" />
@@ -489,6 +517,7 @@ function BlocoNota({ id, data, selected }) {
             <button className="link nodrag" onClick={() => { setRascunho(null); setAviso(''); }}>Cancelar</button>
           </>
         )}
+        <BotoesBloco id={id} preso={data.preso} />
         <button className="fechar nodrag" title="Tirar do canvas" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
       {aviso && <div className="aviso-nota">{aviso}</div>}
@@ -549,12 +578,13 @@ function BlocoGit({ id, data, selected }) {
   const arquivos = estado?.arquivos || [];
   return (
     <div className={`bloco git ${selected ? 'selecionado' : ''}`}>
-      <NodeResizer minWidth={320} minHeight={200} isVisible={selected} color="#c3e88d" />
+      <NodeResizer minWidth={320} minHeight={200} isVisible={selected} color="#e0476f" />
       <div className="cabecalho">
         <span className={`ponto ${estado?.repo ? (arquivos.length ? 'trabalhando' : 'ociosa') : 'encerrado'}`} />
         <strong>Git</strong>
         {estado?.repo && <span className="sub">⎇ {estado.branch}{estado.frente ? ` ↑${estado.frente}` : ''}{estado.atras ? ` ↓${estado.atras}` : ''}</span>}
         <span className="sub direita">{estado?.repo ? `${arquivos.length} alterado${arquivos.length === 1 ? '' : 's'}` : ''}</span>
+        <BotoesBloco id={id} preso={data.preso} />
         <button className="fechar nodrag" title="Tirar do canvas" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
       <div className="corpo-git nodrag nowheel">
@@ -610,7 +640,9 @@ function BlocoTarefa({ id, data, selected }) {
         <input type="checkbox" className="nodrag" checked={Boolean(data.feita)} disabled={data.feita} onChange={concluir} title="Marcar como feita no vault" />
         <strong>Tarefa</strong>
         {data.vence && <span className="sub">📅 {data.vence}</span>}
-        <button className="fechar nodrag direita" title="Tirar do canvas" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
+        <span className="direita" />
+        <BotoesBloco id={id} preso={data.preso} />
+        <button className="fechar nodrag" title="Tirar do canvas" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
       <div className="texto-tarefa">{data.prioridade ? `${data.prioridade} ` : ''}{data.texto}</div>
       <div className="origem-tarefa">{erro || data.caminho.replace(/\.md$/, '')}</div>
@@ -619,7 +651,7 @@ function BlocoTarefa({ id, data, selected }) {
   );
 }
 
-export const tiposDeNo = { terminal: BlocoTerminal, agente: BlocoAgente, navegador: BlocoNavegador, nota: BlocoNota, tarefa: BlocoTarefa, git: BlocoGit };
+export const tiposDeNo = { terminal: BlocoTerminal, agente: BlocoAgente, navegador: BlocoNavegador, nota: BlocoNota, tarefa: BlocoTarefa, git: BlocoGit, midia: BlocoMidia, olho: BlocoOlho };
 
 export function noGit(pasta, posicao, extra = {}) {
   return {
@@ -649,8 +681,8 @@ export function noTerminal(titulo, cwd, posicao, extra = {}) {
     type: 'terminal',
     position: posicao,
     dragHandle: '.cabecalho',
-    width: extra.width || LARGURA_TERM,
-    height: extra.height || ALTURA_TERM,
+    width: extra.width || ((extra.comando ?? 'claude') === 'claude' ? LARGURA_CHAT : LARGURA_TERM),
+    height: extra.height || ((extra.comando ?? 'claude') === 'claude' ? ALTURA_CHAT : ALTURA_TERM),
     data: {
       // comando: 'claude' (sessão da Katarina) ou o de um app de terminal ('' = só o PowerShell, 'cmd.exe'…)
       titulo, cwd, comando: extra.comando ?? 'claude', sessao: null, encerrado: false,
