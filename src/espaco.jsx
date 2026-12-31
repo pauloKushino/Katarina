@@ -7,10 +7,12 @@ import {
   api, tiposDeNo, noTerminal, noNota, noTarefa, noGit, NO_NAVEGADOR, EspacoContexto, ModoContexto,
   PASTA_PADRAO, ALTURA_TERM, LARGURA_TERM, LARGURA_AG, ALTURA_AG,
 } from './blocos.jsx';
-import { AcoesContexto } from './base.js';
+import { AcoesContexto, blocosAbertos } from './base.js';
 import { arrumar } from './arrumar.js';
 import { receberMidia, tamanhoMidia } from './midia.jsx';
 import { NO_OLHO } from './olho.jsx';
+import { ListaBlocos, descreverBlocos, caixasLadoALado } from './navegar.jsx';
+import { Icone } from './icones.jsx';
 
 export const TIPO_ARRASTO_TAREFA = 'application/x-katarina-tarefa';
 
@@ -18,8 +20,10 @@ export const TIPO_ARRASTO_TAREFA = 'application/x-katarina-tarefa';
 // Terminais (título, pasta), nota, tarefas e navegador com posição e tamanho; ligações entre eles; visão.
 // Ao reabrir, cada terminal volta com uma sessão nova do claude.
 
-function salvarLayout(nos, arestas, visao) {
-  const caixa = (n) => ({ id: n.id, type: n.type, x: n.position.x, y: n.position.y, width: n.width, height: n.height, fixo: n.data.fixo, tamFixo: n.data.tamFixo });
+function salvarLayout(nos, arestas, visao, pilha) {
+  // Com as conversas lado a lado, vale o lugar que elas tinham antes.
+  const lugar = (n) => pilha?.antes[n.id] || { x: n.position.x, y: n.position.y, width: n.width, height: n.height };
+  const caixa = (n) => ({ id: n.id, type: n.type, ...lugar(n), fixo: n.data.fixo, tamFixo: n.data.tamFixo, preso: n.data.preso });
   const salvos = [];
   for (const n of nos) {
     // sessionId: ao reabrir, o terminal retoma a mesma conversa (claude --resume).
@@ -39,9 +43,10 @@ function salvarLayout(nos, arestas, visao) {
   return { nos: salvos, arestas: ligacoes, visao };
 }
 
-// fixo = o usuário moveu o bloco; tamFixo = mudou o tamanho. O resto é da arrumação automática.
+// fixo = o usuário moveu o bloco; tamFixo = mudou o tamanho; preso = fixou no lugar (nem o Arrumar solta).
+// O resto é da arrumação automática.
 function restaurarNos(salvos) {
-  const nos = salvos.map((s) => { const n = restaurarNo(s); return { ...n, data: { ...n.data, fixo: s.fixo, tamFixo: s.tamFixo } }; });
+  const nos = salvos.map((s) => { const n = restaurarNo(s); return { ...n, draggable: s.preso ? false : undefined, data: { ...n.data, fixo: s.fixo, tamFixo: s.tamFixo, preso: s.preso } }; });
   return nos.some((n) => n.type === 'olho') ? nos : [...nos, NO_OLHO];
 }
 
@@ -126,23 +131,27 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
   const [espacoNovo] = useState(() => !salvo?.nos?.some((n) => n.type === 'olho'));
   const visao = useRef(salvo?.visao || { x: 0, y: 0, zoom: 1 });
   const timersNavegador = useRef(new Map());
-  const { screenToFlowPosition, fitView } = useReactFlow();
+  const { screenToFlowPosition, fitView, getViewport, setViewport } = useReactFlow();
   const modo = useContext(ModoContexto);
   const arrastando = useRef(false);
   const nosRef = useRef(nos);
   nosRef.current = nos;
+  // Conversas lado a lado: { ids, antes: lugar e tamanho de cada uma, vistos: blocos que já existiam, visao } ou null.
+  const [pilha, setPilha] = useState(null);
+  const pilhaRef = useRef(null);
+  pilhaRef.current = pilha;
   const ativoRef = useRef(ativo);
   ativoRef.current = ativo;
 
   // Salva o layout meio segundo depois da última mudança.
   useEffect(() => {
-    const espera = setTimeout(() => api.espacosGravar(id, { ...info, ...salvarLayout(nos, arestas, visao.current) }), 500);
+    const espera = setTimeout(() => api.espacosGravar(id, { ...info, ...salvarLayout(nos, arestas, visao.current, pilhaRef.current) }), 500);
     return () => clearTimeout(espera);
   }, [nos, arestas]);
 
   // Arrumação: roda quando um bloco entra, sai, muda de tamanho ou é movido pelo usuário (que fica onde ele pôs).
   const forma = nos.map((n) => `${n.id}:${n.width}x${n.height}${n.data.fixo ? `@${Math.round(n.position.x)},${Math.round(n.position.y)}` : ''}`).join('|');
-  useLayoutEffect(() => { if (!arrastando.current) setNos(arrumar); }, [forma]);
+  useLayoutEffect(() => { if (!arrastando.current && !pilha) setNos(arrumar); }, [forma, pilha]);
 
   // Bloco de vídeo ou imagem acompanha a proporção do arquivo, até o usuário escolher um tamanho.
   const proporcoes = nos.filter((n) => n.type === 'midia').map((n) => `${n.id}:${n.data.prop}:${n.data.comparar}:${n.data.versoes[n.data.atual]?.notas.length > 0}`).join('|');
@@ -175,14 +184,104 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
     },
     mostrar: (caminho, sessao) => porMidias([caminho], sessao),
     irNo: (no) => fazer.current({ tipo: 'focar', no }),
+    focarNo: (no) => focarNo(no), fixarNo: (no) => fixarNo(no),
   };
+  // Foco num bloco: aproxima; de novo no mesmo botão, volta para a vista de antes.
+  const [focado, setFocado] = useState(null);
+  const vistaAntes = useRef(null);
+  const focarNo = (no) => {
+    if (focado === no) {
+      setFocado(null);
+      setViewport(vistaAntes.current, { duration: 300 });
+      return;
+    }
+    if (!focado) vistaAntes.current = getViewport();
+    setFocado(no);
+    fitView({ nodes: [{ id: no }], duration: 300, maxZoom: 1.5, padding: 0.03 });
+  };
+  // Solto, o bloco continua onde está (como se tivesse sido movido) até o próximo Arrumar.
+  const fixarNo = (no) => setNos((ns) => ns.map((n) => {
+    if (n.id !== no) return n;
+    const preso = !n.data.preso;
+    return { ...n, draggable: preso ? false : undefined, data: { ...n.data, preso, fixo: true } };
+  }));
+
   const acoes = useMemo(() => ({
-    pendencias, trabalhando,
+    pendencias, trabalhando, focado,
+    focarNo: (...a) => acoesRef.current.focarNo(...a), fixarNo: (...a) => acoesRef.current.fixarNo(...a),
     enviar: (...a) => acoesRef.current.enviar(...a), mostrar: (...a) => acoesRef.current.mostrar(...a), irNo: (...a) => acoesRef.current.irNo(...a),
-  }), [resumo]);
+  }), [resumo, focado]);
   const contexto = useMemo(() => ({ ativo, id }), [ativo, id]);
 
-  const verNo = (no) => setTimeout(() => fitView({ nodes: [{ id: no }], duration: 400, maxZoom: 1, padding: 0.15 }), 120);
+  const verNo = (no) => setTimeout(() => {
+    const p = pilhaRef.current;
+    if (p?.ids.includes(no)) { // já está na fila: se ela passa da tela, rola até ele
+      const c = nosRef.current.find((n) => n.id === no);
+      setViewport({ x: Math.min(0, area.current.clientWidth - c.position.x - c.width - 12), y: 0, zoom: 1 }, { duration: 300 });
+      return;
+    }
+    const espera = p ? 60 : 0;
+    if (espera) desempilhar();
+    setFocado(null);
+    setTimeout(() => fitView({ nodes: [{ id: no }], duration: 400, maxZoom: 1, padding: 0.15 }), espera);
+  }, 120);
+
+  // ---------- Conversas lado a lado ----------
+  // Os outros blocos só somem da vista (CSS): tirá-los da página fecharia as sessões deles.
+  const terminaisAbertos = nos.filter((n) => n.type === 'terminal' && !n.data.encerrado);
+  const lugarDe = (n) => ({ x: n.position.x, y: n.position.y, width: n.width, height: n.height });
+  const empilhar = () => {
+    // Com duas ou mais selecionadas (Ctrl+clique), só elas; senão, todas as abertas.
+    const escolhidos = terminaisAbertos.filter((n) => n.selected);
+    const quais = escolhidos.length > 1 ? escolhidos : terminaisAbertos;
+    if (quais.length < 2) return;
+    setFocado(null);
+    setPilha({ ids: quais.map((n) => n.id), antes: Object.fromEntries(quais.map((n) => [n.id, lugarDe(n)])), vistos: new Set(nos.map((n) => n.id)), visao: getViewport() });
+  };
+  const desempilhar = () => {
+    const p = pilhaRef.current;
+    if (!p) return;
+    pilhaRef.current = null;
+    setPilha(null);
+    setNos((ns) => ns.map((n) => {
+      const a = p.antes[n.id];
+      return a ? { ...n, className: undefined, draggable: n.data.preso ? false : undefined, position: { x: a.x, y: a.y }, width: a.width, height: a.height } : n;
+    }));
+    visao.current = p.visao;
+    setViewport(p.visao);
+  };
+  const [tamArea, setTamArea] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    if (!pilha) return undefined;
+    const obs = new ResizeObserver(([e]) => { const { width: w, height: h } = e.contentRect; if (w && h) setTamArea({ w: Math.round(w), h: Math.round(h) }); });
+    obs.observe(area.current);
+    return () => obs.disconnect();
+  }, [Boolean(pilha)]);
+  // Conversa aberta com a fila na tela entra nela; a que fecha sai. Sem nenhuma, volta ao normal.
+  const idsAbertos = nos.filter((n) => n.type === 'terminal').map((n) => n.id).join(',');
+  useLayoutEffect(() => {
+    if (!pilha) return;
+    const existem = nos.filter((n) => n.type === 'terminal');
+    const novas = existem.filter((n) => !pilha.vistos.has(n.id));
+    const ids = pilha.ids.filter((i) => existem.some((n) => n.id === i));
+    if (novas.length || ids.length !== pilha.ids.length) {
+      if (!ids.length && !novas.length) { desempilhar(); return; }
+      setPilha({ ...pilha, ids: [...ids, ...novas.map((n) => n.id)], antes: { ...pilha.antes, ...Object.fromEntries(novas.map((n) => [n.id, lugarDe(n)])) }, vistos: new Set([...pilha.vistos, ...novas.map((n) => n.id)]) });
+      return;
+    }
+    if (!tamArea.w) return;
+    const caixas = caixasLadoALado(pilha.ids.length, tamArea);
+    setNos((ns) => ns.map((n) => {
+      const c = caixas[pilha.ids.indexOf(n.id)];
+      return c ? { ...n, className: 'na-pilha', draggable: false, position: { x: c.x, y: c.y }, width: c.width, height: c.height } : n;
+    }));
+    setViewport({ x: 0, y: 0, zoom: 1 });
+  }, [pilha, tamArea, idsAbertos]);
+
+  // A lista de blocos e o Ctrl+K leem daqui (inclusive os dos outros projetos abertos).
+  const blocos = descreverBlocos(nos);
+  blocosAbertos.set(id, { nome: info.nome, blocos });
+  useEffect(() => () => { blocosAbertos.delete(id); }, [id]);
   // Põe arquivos no canvas a pedido do usuário (botão, arrastar, clique no chat) e leva a tela até o último.
   const porMidias = async (caminhos, sessao) => {
     const infos = (await Promise.all(caminhos.map((c) => api.midiaInfo(c)))).filter(Boolean);
@@ -276,7 +375,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
     const medidos = new Set(mud.filter((m) => m.type === 'dimensions' && m.resizing).map((m) => m.id));
     setNos((ns) => {
       const novos = applyNodeChanges(mud, ns);
-      return medidos.size ? novos.map((n) => (medidos.has(n.id) ? { ...n, data: { ...n.data, fixo: true, tamFixo: true } } : n)) : novos;
+      return medidos.size && !pilhaRef.current ? novos.map((n) => (medidos.has(n.id) ? { ...n, data: { ...n.data, fixo: true, tamFixo: true } } : n)) : novos;
     });
   }, []);
   const soltou = (_e, _n, movidos) => {
@@ -334,8 +433,8 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
   };
 
   const incluir = (no) => { setNos((ns) => [...ns, no]); verNo(no.id); };
-  const limparConcluidos = () => setNos((ns) => ns.filter((n) => !(n.type === 'agente' && n.data.status === 'concluido')
-    && !(n.type === 'midia' && n.data.versoes[n.data.atual]?.estado === 'aprovado')));
+  const limparConcluidos = () => setNos((ns) => ns.filter((n) => !(n.type === 'agente' && n.data.status === 'concluido' && !n.data.preso)
+    && !(n.type === 'midia' && !n.data.preso && n.data.versoes[n.data.atual]?.estado === 'aprovado')));
 
   // Tarefa arrastada da barra lateral (ou escolhida no Ctrl+K): bloco da tarefa e, abaixo, uma sessão da
   // Katarina com a tarefa como primeiro pedido, ligada a ela.
@@ -423,9 +522,10 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
   const fazer = useRef(null);
   fazer.current = (a) => {
     if (a.tipo === 'nova-sessao') abrirSessao();
+    else if (a.tipo === 'lado-a-lado') { if (pilha) desempilhar(); else empilhar(); }
     else if (a.tipo === 'focar') {
-      fitView({ nodes: [{ id: a.no }], duration: 400, maxZoom: 1, padding: 0.15 });
-      setTimeout(() => window.dispatchEvent(new CustomEvent('kc:focar-terminal', { detail: a.no })), 450);
+      verNo(a.no);
+      setTimeout(() => window.dispatchEvent(new CustomEvent('kc:focar-terminal', { detail: a.no })), 600);
     } else if (a.tipo === 'nota') {
       const aberta = nosRef.current.find((n) => n.type === 'nota' && n.data.caminho === a.caminho);
       if (aberta) verNo(aberta.id);
@@ -446,7 +546,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
   return (
     <EspacoContexto.Provider value={contexto}>
     <AcoesContexto.Provider value={acoes}>
-      <div className="espaco">
+      <div className={`espaco ${pilha ? 'empilhado' : ''}`}>
         <div className="barra">
           <span className="nome-espaco">{info.nome}</span>
           {info.servico && <BotaoServico id={id} nome={info.servico} ativo={ativo} />}
@@ -491,7 +591,9 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
               onBlur={() => { if (!pedindo.texto.trim()) setPedindo(null); }}
             />
           )}
-          <button className="discreto" onClick={arrumarTudo} title="Volta tudo para o lugar, inclusive o que você moveu">Arrumar</button>
+          <ListaBlocos espaco={id} blocos={blocos} />
+          <button className={`lado-a-lado ${pilha ? 'aberto' : ''}`} aria-pressed={Boolean(pilha)} disabled={!pilha && terminaisAbertos.length < 2} onClick={pilha ? desempilhar : empilhar} title={pilha ? 'Devolver cada conversa ao lugar dela (Ctrl+Shift+L)' : 'Pôr as conversas lado a lado (Ctrl+Shift+L). Com Ctrl+clique você escolhe quais.'}><Icone nome="lado" /><span className="rotulo">{pilha ? 'Desempilhar' : 'Lado a lado'}</span></button>
+          <button className="discreto" disabled={Boolean(pilha)} onClick={arrumarTudo} title="Volta tudo para o lugar, inclusive o que você moveu. O que está fixado fica.">Arrumar</button>
           <button className="discreto" onClick={limparConcluidos} title="Tira do canvas os vídeos aprovados e os subagentes que terminaram">Limpar</button>
         </div>
         <div ref={area} className="area" onDragOver={(e) => { if (e.dataTransfer.types.includes(TIPO_ARRASTO_TAREFA) || e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={soltar}>
@@ -510,7 +612,10 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
             defaultViewport={visao.current}
             fitView={espacoNovo}
             fitViewOptions={{ nodes: nos.filter((n) => ['terminal', 'olho', 'midia'].includes(n.type)).slice(0, 3).map((n) => ({ id: n.id })), maxZoom: 1, padding: 0.06 }}
+            nodesDraggable={!pilha}
+            onMoveStart={(e) => { if (e && focado) setFocado(null); }}
             onMoveEnd={(_e, v) => {
+              if (pilhaRef.current) return;
               visao.current = v;
               api.espacosGravar(id, { ...info, ...salvarLayout(nosRef.current, arestas, v) });
             }}

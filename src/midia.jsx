@@ -3,6 +3,7 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Handle, Position, NodeResizer, useReactFlow } from '@xyflow/react';
 import { api, novoId, AcoesContexto } from './base.js';
+import { BotoesBloco } from './navegar.jsx';
 
 const relogio = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -139,6 +140,7 @@ export function BlocoMidia({ id, data, selected }) {
           </span>
         )}
         <span className={`sub direita estado-midia ${versao.estado}`}>{ROTULO[versao.estado]}</span>
+        <BotoesBloco id={id} preso={data.preso} />
         <button className="fechar nodrag" title="Tirar do canvas (o arquivo continua na pasta)" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
       <div className={`palco nodrag nopan ${comparando ? 'dois' : ''}`} tabIndex={0}>

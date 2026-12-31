@@ -1,6 +1,7 @@
 // O olho da Katarina: mostra de longe se ela trabalha, espera você ou está livre. Embaixo, o que espera você.
 import React, { useContext } from 'react';
 import { AcoesContexto } from './base.js';
+import { BotoesBloco } from './navegar.jsx';
 
 const TITULO = { espera: 'Esperando você', trabalhando: 'Trabalhando', livre: 'Livre' };
 
@@ -19,11 +20,12 @@ export function Olho({ estado, tamanho }) {
 
 export const NO_OLHO = { id: 'olho', type: 'olho', position: { x: 0, y: 0 }, dragHandle: '.cabeca-olho', width: 320, height: 380, deletable: false, data: {} };
 
-export function BlocoOlho() {
+export function BlocoOlho({ id, data }) {
   const { pendencias, trabalhando, irNo } = useContext(AcoesContexto);
   const estado = pendencias.length ? 'espera' : trabalhando ? 'trabalhando' : 'livre';
   return (
     <div className="bloco-olho">
+      <BotoesBloco id={id} preso={data.preso} />
       <div className="cabeca-olho">
         <Olho estado={estado} tamanho={190} />
         <strong>{TITULO[estado]}</strong>

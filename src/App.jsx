@@ -17,6 +17,7 @@ import { api, LARGURA_TERM, ALTURA_TERM, formatarCusto, ModoContexto } from './b
 import { Espaco, TIPO_ARRASTO_TAREFA } from './espaco.jsx';
 import { Olho } from './olho.jsx';
 import { Renders } from './renders.jsx';
+import { blocosAbertos } from './base.js';
 
 const GERAL = { id: 'geral', nome: 'Geral', pasta: null, nota: null, tag: null };
 
@@ -168,6 +169,7 @@ function Paleta({ projetos, aoFechar, aoEscolher }) {
   const itens = [
     ...[GERAL, ...projetos].filter((p) => !q || semAcentoMin(p.nome).includes(q)).slice(0, 6)
       .map((p) => ({ tipo: 'projeto', titulo: p.nome, sub: 'abrir o projeto', p })),
+    ...(q ? [...blocosAbertos].flatMap(([espaco, g]) => g.blocos.filter((b) => semAcentoMin(`${b.titulo} ${b.sub || ''}`).includes(q)).map((b) => ({ tipo: 'bloco', titulo: b.titulo, sub: `aberto em ${g.nome} · ${b.tipo}${b.estado ? ` · ${b.estado}` : ''}`, espaco, no: b.id }))).slice(0, 6) : []),
     ...(q ? tarefas.filter((t) => semAcentoMin(t.texto).includes(q)).slice(0, 5) : [])
       .map((t) => ({ tipo: 'tarefa', titulo: t.texto, sub: `tarefa · abre uma sessão com ela · ${t.caminho.replace(/\.md$/, '')}`, t })),
     ...remotos.notas.map((x) => ({ tipo: 'nota', titulo: x.caminho.replace(/\.md$/, ''), sub: `nota · ${x.trecho}`, x })),
@@ -194,7 +196,7 @@ function Paleta({ projetos, aoFechar, aoEscolher }) {
         <div className="itens-paleta">
           {itens.map((it, i) => (
             <button key={`${it.tipo}:${i}:${it.titulo}`} className={`item-paleta ${i === escolhido ? 'escolhido' : ''}`} onMouseEnter={() => setSel(i)} onClick={() => aoEscolher(it)}>
-              <span className={`tipo-paleta ${it.tipo}`}>{{ projeto: 'projeto', tarefa: 'tarefa', nota: 'nota', sessao: 'conversa' }[it.tipo]}</span>
+              <span className={`tipo-paleta ${it.tipo}`}>{{ projeto: 'projeto', bloco: 'bloco', tarefa: 'tarefa', nota: 'nota', sessao: 'conversa' }[it.tipo]}</span>
               <span className="titulo-paleta">{it.titulo}</span>
               <small>{it.sub}</small>
             </button>
@@ -202,7 +204,7 @@ function Paleta({ projetos, aoFechar, aoEscolher }) {
           {buscando && <p className="dica">buscando nas notas e conversas…</p>}
           {!buscando && q.length >= 2 && itens.length === 0 && <p className="dica">nada encontrado</p>}
         </div>
-        <div className="rodape-paleta">↑↓ escolher · Enter abrir · Esc fechar · Ctrl+1…9 projetos · Ctrl+Shift+N nova sessão · Ctrl+Shift+E o que espera você</div>
+        <div className="rodape-paleta">↑↓ escolher · Enter abrir · Esc fechar · Ctrl+1…9 projetos · Ctrl+Shift+N nova sessão · Ctrl+Shift+E o que espera você · Ctrl+Shift+B blocos · Ctrl+Shift+L lado a lado</div>
       </div>
     </div>
   );
@@ -630,6 +632,7 @@ function App() {
   const escolher = (item) => {
     setPaleta(false);
     if (item.tipo === 'projeto') abrir(item.p);
+    else if (item.tipo === 'bloco') irPara(item.espaco, item.no);
     else if (item.tipo === 'nota') acao('nota', { caminho: item.x.caminho });
     else if (item.tipo === 'tarefa') acao('tarefa', { tarefa: item.t });
     else if (item.tipo === 'sessao') acao('retomar', { sessionId: item.s.id, pasta: item.s.pasta, titulo: item.s.titulo?.slice(0, 40) });
@@ -638,7 +641,7 @@ function App() {
   // Atalhos: Ctrl+K (ou Ctrl+Shift+K dentro do terminal, onde Ctrl+K apaga a linha) abre a busca;
   // Ctrl+1…9 troca de projeto; Ctrl+Shift+N nova sessão; Ctrl+Shift+E próxima sessão esperando.
   const atual = useRef({});
-  atual.current = { projetos, abrir, acao, proximaEsperando };
+  atual.current = { projetos, ativo, abrir, acao, proximaEsperando };
   useEffect(() => {
     const tecla = (e) => {
       if (!e.ctrlKey || e.altKey) return;
@@ -649,13 +652,17 @@ function App() {
       if (k === 'k' && (e.shiftKey || !noTerminal)) setPaleta(true);
       else if (e.shiftKey && k === 'n') s.acao('nova-sessao');
       else if (e.shiftKey && k === 'e') s.proximaEsperando();
+      else if (e.shiftKey && k === 'l') s.acao('lado-a-lado');
+      else if (e.shiftKey && k === 'b') window.dispatchEvent(new CustomEvent('kc:lista-blocos', { detail: s.ativo }));
       else if (!e.shiftKey && /^[1-9]$/.test(e.key) && [GERAL, ...s.projetos][Number(e.key) - 1]) s.abrir([GERAL, ...s.projetos][Number(e.key) - 1]);
       else feito = false;
       if (feito) { e.preventDefault(); e.stopPropagation(); }
     };
     window.addEventListener('keydown', tecla, true);
+    const ir = (ev) => atual.current.irPara(ev.detail.espaco, ev.detail.no);
+    window.addEventListener('kc:ir', ir);
     const desligar = api.aoFocarSessao((idTerm, idEspaco) => atual.current.irPara?.(idEspaco, idTerm));
-    return () => { window.removeEventListener('keydown', tecla, true); desligar(); };
+    return () => { window.removeEventListener('keydown', tecla, true); window.removeEventListener('kc:ir', ir); desligar(); };
   }, []);
   atual.current.irPara = irPara;
 

@@ -9,6 +9,7 @@ import { api, novoId, AcoesContexto } from './base.js';
 import { Conversa } from './conversa.jsx';
 import { BlocoMidia } from './midia.jsx';
 import { BlocoOlho } from './olho.jsx';
+import { BotoesBloco } from './navegar.jsx';
 import '@xyflow/react/dist/style.css';
 import '@xterm/xterm/css/xterm.css';
 
@@ -166,6 +167,7 @@ function BlocoTerminal({ id, data, selected }) {
         )}
         <span className="sub direita" title={[data.aviso?.mensagem, data.uso && descreverUso(data.uso)].filter(Boolean).join('\n')}>{textoAviso}</span>
         {temChat && <button className="link nodrag" onClick={() => trocarVista(!verTerminal)}>{verTerminal ? 'Ver conversa' : 'Ver terminal'}</button>}
+        <BotoesBloco id={id} preso={data.preso} />
         <button className="fechar nodrag" title="Fechar sessão" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
       {verArquivos && data.arquivos?.length > 0 && (
@@ -209,6 +211,7 @@ function BlocoAgente({ id, data, selected }) {
         <span className={`ponto ${data.status}`} />
         <strong>{data.tipo}</strong>
         <span className="sub direita">{data.status === 'concluido' ? 'concluído' : 'rodando'}</span>
+        <BotoesBloco id={id} preso={data.preso} />
         <button className="fechar nodrag" title="Tirar do canvas" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
       {data.titulo && <div className="titulo-agente">{data.titulo}</div>}
@@ -230,7 +233,7 @@ const TECLAS_ESPECIAIS = new Set([
 ]);
 const BOTOES = ['left', 'middle', 'right'];
 
-function BlocoNavegador({ id: idNo, selected }) {
+function BlocoNavegador({ id: idNo, data, selected }) {
   const img = useRef(null);
   const tela = useRef(null);
   const { deleteElements } = useReactFlow();
@@ -388,7 +391,9 @@ function BlocoNavegador({ id: idNo, selected }) {
           ))}
           <button className="nova-aba" title="Nova aba" onClick={() => { nav.novaAba(); setTimeout(() => campoEndereco.current?.focus(), 300); }}>+</button>
         </div>
-        <button className="fechar nodrag direita" title="Fechar o navegador (abra de novo em Apps)" onClick={() => deleteElements({ nodes: [{ id: idNo }] })}>×</button>
+        <span className="direita" />
+        <BotoesBloco id={idNo} preso={data.preso} />
+        <button className="fechar nodrag" title="Fechar o navegador (abra de novo em Apps)" onClick={() => deleteElements({ nodes: [{ id: idNo }] })}>×</button>
       </div>
       <div className="barra-nav nodrag">
         <button title="Voltar" onClick={nav.voltar}>←</button>
@@ -512,6 +517,7 @@ function BlocoNota({ id, data, selected }) {
             <button className="link nodrag" onClick={() => { setRascunho(null); setAviso(''); }}>Cancelar</button>
           </>
         )}
+        <BotoesBloco id={id} preso={data.preso} />
         <button className="fechar nodrag" title="Tirar do canvas" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
       {aviso && <div className="aviso-nota">{aviso}</div>}
@@ -578,6 +584,7 @@ function BlocoGit({ id, data, selected }) {
         <strong>Git</strong>
         {estado?.repo && <span className="sub">⎇ {estado.branch}{estado.frente ? ` ↑${estado.frente}` : ''}{estado.atras ? ` ↓${estado.atras}` : ''}</span>}
         <span className="sub direita">{estado?.repo ? `${arquivos.length} alterado${arquivos.length === 1 ? '' : 's'}` : ''}</span>
+        <BotoesBloco id={id} preso={data.preso} />
         <button className="fechar nodrag" title="Tirar do canvas" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
       <div className="corpo-git nodrag nowheel">
@@ -633,7 +640,9 @@ function BlocoTarefa({ id, data, selected }) {
         <input type="checkbox" className="nodrag" checked={Boolean(data.feita)} disabled={data.feita} onChange={concluir} title="Marcar como feita no vault" />
         <strong>Tarefa</strong>
         {data.vence && <span className="sub">📅 {data.vence}</span>}
-        <button className="fechar nodrag direita" title="Tirar do canvas" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
+        <span className="direita" />
+        <BotoesBloco id={id} preso={data.preso} />
+        <button className="fechar nodrag" title="Tirar do canvas" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
       <div className="texto-tarefa">{data.prioridade ? `${data.prioridade} ` : ''}{data.texto}</div>
       <div className="origem-tarefa">{erro || data.caminho.replace(/\.md$/, '')}</div>

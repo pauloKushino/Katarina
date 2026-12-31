@@ -497,3 +497,34 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #120e
 .render.r-parado .meta { color: var(--color-text-warning); }
 .render.r-erro .trilho-render span { background: var(--color-text-error); }
 .render.r-erro .meta { color: var(--color-text-error); }
+
+/* Navegar: focar e fixar no cabeçalho, lista de blocos e conversas lado a lado */
+.botoes-bloco { display: inline-flex; flex: none; }
+.botoes-bloco button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; background: none; border: 0; border-radius: 8px; color: var(--color-text-secondary); cursor: pointer; opacity: 0; }
+:is(.bloco, .bloco-olho):hover .botoes-bloco button, .bloco.selecionado .botoes-bloco button, .botoes-bloco button:is(:focus-visible, .preso, [aria-pressed="true"]) { opacity: 1; }
+.botoes-bloco button:hover { background: var(--color-background-muted); color: var(--color-text-primary); }
+.botoes-bloco .preso { color: #f09bb3; }
+.botoes-bloco .preso .icone { fill: currentColor; }
+.bloco-olho { position: relative; } .bloco-olho .botoes-bloco { position: absolute; top: 0; right: 0; }
+.react-flow__node:has(.botoes-bloco .preso) .cabecalho { cursor: default; }
+.lista-blocos { position: relative; margin-left: auto; }
+.barra :is(.lista-blocos > button, .lado-a-lado) { height: 34px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px; flex: none; padding: 0 12px; border-radius: 10px; font: 500 13px/1 var(--font-family-body); color: var(--color-text-primary); background: var(--color-background-card); border: 1px solid var(--color-border); white-space: nowrap; cursor: pointer; }
+.barra :is(.lista-blocos > button, .lado-a-lado):hover:not(:disabled) { background: var(--color-background-muted); border-color: var(--color-border-emphasized); }
+.barra :is(.lista-blocos > button, .lado-a-lado).aberto { background: var(--color-accent-muted); border-color: var(--color-accent); }
+.barra > button:disabled { opacity: .45; cursor: default; }
+.quantos { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.menu-blocos { position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; width: 380px; max-height: min(560px, 70vh); overflow-y: auto; padding: 6px; box-sizing: border-box; background: var(--color-background-popover); border: 1px solid var(--color-border); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .4); scrollbar-width: thin; scrollbar-color: var(--color-border-emphasized) transparent; }
+.menu-blocos .titulo-grupo { padding: 8px 10px 4px; }
+.item-bloco { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; background: none; border: 0; border-radius: 8px; color: var(--color-text-primary); font: 500 13px/1.35 var(--font-family-body); text-align: left; cursor: pointer; }
+.item-bloco:is(:hover, :focus-visible) { background: var(--color-background-muted); }
+.item-bloco .tipo { flex: none; width: 68px; font-size: 12px; font-weight: 400; color: var(--color-text-secondary); }
+.item-bloco .titulo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-bloco small { font-weight: 400; color: var(--color-text-secondary); }
+.item-bloco .icone { flex: none; color: #f09bb3; }
+.item-bloco .estado { flex: none; font-size: 12px; font-weight: 400; color: #f09bb3; }
+.tipo-paleta.bloco { all: unset; grid-row: span 2; align-self: center; font-size: 12px; text-transform: uppercase; color: #f09bb3; }
+/* Os blocos fora da fila só ficam invisíveis: fora da página, as sessões deles fechariam. */
+.empilhado .react-flow__node:not(.na-pilha), .empilhado .react-flow__node:not(.na-pilha) * { visibility: hidden !important; }
+.empilhado :is(.react-flow__edges, .react-flow__minimap, .react-flow__controls, .react-flow__handle, .react-flow__resize-control, .botoes-bloco) { display: none; }
+.empilhado .react-flow__node { transition: none; }
+@media (max-width: 1500px) { .barra .rotulo { display: none; } }

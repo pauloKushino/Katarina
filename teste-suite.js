@@ -1199,6 +1199,207 @@ module.exports = async function suite(fase, c) {
     }
   }
 
+  if (fase === 'desempenho') {
+    // Mede, não aprova: um Geral carregado (3 conversas trabalhando, 3 subagentes, 4 notas, git e 4 imagens), parado,
+    // arrastando a tela e movendo um bloco. Compare sempre com outra versão medida na mesma hora (o PC muda).
+    const { app } = require('electron');
+    const { monitorEventLoopDelay } = require('perf_hooks');
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'kc-teste-perf-'));
+    const notas = ['Projetos/Katarina Canvas.md', 'Projetos/GarimpaTech.md', 'Projetos/Katarina.md', 'Início.md'].filter((n) => fs.existsSync(path.join(VAULT, n)));
+    const png = fs.readFileSync(path.join(__dirname, 'icone.png'));
+    const imagens = [1, 2, 3, 4].map((i) => { const p = path.join(dir, `quadro${i}.png`); fs.writeFileSync(p, png); return p; });
+    const term = (i) => ({ id: `tperf${i}`, type: 'terminal', x: 0, y: 0, width: 460, height: 740, titulo: `Conversa ${i}`, cwd: 'C:\\Users\\User\\Katarina', comando: 'claude' });
+    const nos = [1, 2, 3].map(term)
+      .concat(notas.map((caminho, i) => ({ id: `nperf${i}`, type: 'nota', x: 0, y: 0, width: 520, height: 480, caminho })))
+      .concat([{ id: 'gperf', type: 'git', x: 0, y: 0, width: 520, height: 420, pasta: __dirname }])
+      .concat(imagens.map((caminho, i) => ({ id: `mperf${i}`, type: 'midia', x: 0, y: 0, width: 340, height: 440, midia: { chave: `quadro${i}`, titulo: `quadro${i}`, tipo: 'image', atual: 0, versoes: [{ caminho, v: 1, mtime: 1, estado: 'espera', notas: [] }] } })))
+      .concat([{ id: 'olho', type: 'olho', x: 0, y: 0 }]);
+    await js(`window.canvas.espacosGravar('geral', ${JSON.stringify({ nome: 'Geral', nos, arestas: [], visao: { x: 20, y: 20, zoom: 0.45 } })})`);
+    janela.webContents.reload();
+    await esperar(6000);
+    const ids = ['tperf1', 'tperf2', 'tperf3'];
+    ids.forEach((id, k) => {
+      const t = terminais.get(id);
+      const base = path.join(dir, `00000000-0000-4000-8000-00000000000${k}`);
+      const linhas = [];
+      for (let i = 0; i < 120; i++) {
+        linhas.push(JSON.stringify({ uuid: `u${k}-${i}`, type: 'user', message: { content: `pedido ${i}` } }));
+        linhas.push(JSON.stringify({ uuid: `a${k}-${i}`, type: 'assistant', message: { content: [{ type: 'text', text: `Resposta **${i}** com lista:\n\n- um\n- dois\n\n\`codigo\`` }, { type: 'tool_use', id: `x${i}`, name: 'Bash', input: { description: 'passo' } }] } }));
+      }
+      fs.writeFileSync(`${base}.jsonl`, `${linhas.join('\n')}\n`);
+      t.simulada = true;
+      t.pastaSessao = base;
+      t.sessao = { sessionId: path.basename(base), nome: 'perf', status: 'idle', cwd: dir };
+      janela.webContents.send('sessao:status', id, t.sessao);
+    });
+    await esperar(2500);
+    const lag = monitorEventLoopDelay({ resolution: 10 });
+    const medir = async (nome, seg, durante) => {
+      app.getAppMetrics(); // zera a janela de CPU
+      lag.reset(); lag.enable();
+      await js(`(() => { window.__q = []; window.__medindo = true; let a = performance.now(); const f = (t) => { window.__q.push(t - a); a = t; if (window.__medindo) requestAnimationFrame(f); }; requestAnimationFrame(f); })()`);
+      const fim = Date.now() + seg * 1000;
+      if (durante) await durante(fim); else await esperar(seg * 1000);
+      const q = (await js('window.__medindo = false; window.__q')).slice(1).sort((a, b) => a - b);
+      lag.disable();
+      const cpu = {};
+      for (const m of app.getAppMetrics()) cpu[m.type] = Math.round(((cpu[m.type] || 0) + m.cpu.percentCPUUsage) * 10) / 10;
+      const r = { nome, fps: Math.round(q.length / seg), mediana: Math.round(q[q.length >> 1]), p95: Math.round(q[Math.floor(q.length * 0.95)]), acimaDe50ms: q.filter((x) => x > 50).length, cpuTela: cpu.Tab, cpuGpu: cpu.GPU, cpuMain: cpu.Browser, travaMainMs: Math.round(lag.max / 1e6) };
+      console.log('[perf]', JSON.stringify(r));
+      return r;
+    };
+    const area = await js(`(() => { const r = ${visivel}.querySelector('.area').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })()`);
+    const mouse = (type, x, y) => janela.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1, ...(type === 'mouseMove' ? { modifiers: ['leftButtonDown'] } : {}) });
+    const arrastar = (x, y) => async (fim) => {
+      mouse('mouseDown', x, y);
+      for (let i = 0; Date.now() < fim; i++) { mouse('mouseMove', x + Math.round(60 * Math.sin(i / 12)), y + Math.round(40 * Math.sin(i / 9))); await esperar(16); }
+      mouse('mouseUp', x, y);
+    };
+    const r = [await medir('parado', 6)];
+    ids.forEach((id, k) => {
+      terminais.get(id).sessao.status = 'busy';
+      janela.webContents.send('sessao:status', id, { ...terminais.get(id).sessao });
+      janela.webContents.send('agente:novo', id, { id: `ag${k}`, tipo: 'pesquisador', profundidade: 1 });
+      janela.webContents.send('agente:status', id, `ag${k}`, 'rodando');
+    });
+    await esperar(1500);
+    r.push(await medir('trabalhando', 6));
+    r.push(await medir('trabalhando, arrastando a tela', 6, arrastar(area[0] + area[2] - 30, area[1] + area[3] - 90)));
+    const titulo = await js(`(() => { const b = ${visivel}.querySelector('.bloco.nota .cabecalho strong').getBoundingClientRect(); return [Math.round(b.left + 5), Math.round(b.top + 4)]; })()`);
+    r.push(await medir('trabalhando, movendo um bloco', 6, arrastar(...titulo)));
+    const css = await janela.webContents.insertCSS('.app *, .app *::after { animation: none !important; }');
+    await esperar(500);
+    r.push(await medir('trabalhando, sem animações', 6));
+    await janela.webContents.removeInsertedCSS(css);
+    const t0 = Date.now();
+    await js('window.canvas.projetosListar()');
+    console.log('[perf]', JSON.stringify({ nome: 'listar projetos', ms: Date.now() - t0 }));
+    await print('desempenho');
+    checar('mediu os 5 cenários', r.every((x) => x.fps > 0), r.map((x) => x.fps).join(' '));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  if (fase === 'navegar') {
+    // Focar, fixar, lista de blocos e conversas lado a lado, num Geral montado para o teste (3 terminais, 2 notas).
+    const notas = ['Início.md', 'Projetos/Katarina Canvas.md'];
+    const nos = [1, 2, 3].map((i) => ({ id: `tnav${i}`, type: 'terminal', x: 0, y: 0, width: 460, height: 740, titulo: `Conversa ${i}`, cwd: 'C:\\Users\\User\\Katarina', comando: 'claude' }))
+      .concat(notas.map((caminho, i) => ({ id: `nnav${i}`, type: 'nota', x: 0, y: 0, width: 520, height: 480, caminho })))
+      .concat([{ id: 'olho', type: 'olho', x: 0, y: 0 }]);
+    await abrirProjeto('Geral');
+    await js(`window.canvas.espacosGravar('geral', ${JSON.stringify({ nome: 'Geral', nos, arestas: [], visao: { x: 20, y: 20, zoom: 0.5 } })})`);
+    const recarregar = async () => { janela.webContents.reload(); await esperar(4500); };
+    await recarregar();
+    const no = (id) => `document.querySelector('.react-flow__node[data-id="${id}"]')`;
+    const caixas = () => js(`Object.fromEntries([...${visivel}.querySelectorAll('.react-flow__node')].map((e) => { const m = new DOMMatrix(e.style.transform); return [e.dataset.id, [Math.round(m.e), Math.round(m.f), e.offsetWidth, e.offsetHeight].join()]; }))`);
+    const naTela = (id) => js(`(() => { const r = ${no(id)}.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })()`);
+    const zoom = () => js(`new DOMMatrix(${visivel}.querySelector('.react-flow__viewport').style.transform).a`);
+    const tecla = (key) => js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', ctrlKey: true, shiftKey: true, bubbles: true }))`);
+    const mouse = (type, x, y) => janela.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1, ...(type === 'mouseMove' ? { modifiers: ['leftButtonDown'] } : {}) });
+    const arrastar = async (id, dx, dy) => {
+      const [x, y] = await js(`(() => { const r = ${no(id)}.querySelector('.cabecalho strong').getBoundingClientRect(); return [Math.round(r.left + 5), Math.round(r.top + 4)]; })()`);
+      mouse('mouseDown', x, y);
+      for (let i = 1; i <= 8; i++) { mouse('mouseMove', x + (dx * i) / 8, y + (dy * i) / 8); await esperar(30); }
+      mouse('mouseUp', x + dx, y + dy);
+      await esperar(700);
+    };
+    const botao = (id, qual) => js(`${no(id)}.querySelector('.botoes-bloco .${qual}').click()`);
+    const layoutSalvo = async (id) => { await esperar(1100); return (await js('window.canvas.espacosLer()')).espacos.geral.nos.find((n) => n.id === id); };
+
+    // Fixar: não arrasta, o Arrumar respeita, sobrevive a reabrir e, solto, volta a obedecer
+    const inicio = await caixas();
+    janela.focus();
+    await arrastar('nnav0', 60, 90);
+    const movida = (await caixas()).nnav0;
+    checar('bloco solto arrasta', movida !== inicio.nnav0, `${inicio.nnav0} -> ${movida}`);
+    await botao('nnav0', 'fixar');
+    await esperar(300);
+    await arrastar('nnav0', 80, 40);
+    checar('fixado não arrasta', (await caixas()).nnav0 === movida, (await caixas()).nnav0);
+    await js(`${no('tnav2')} && true`);
+    await clicar('.barra button', 'Arrumar');
+    await esperar(1000);
+    const arrumado = await caixas();
+    checar('Arrumar não tira o fixado do lugar', arrumado.nnav0 === movida, arrumado.nnav0);
+    const sobrepostos = Object.entries(arrumado).filter(([a, x]) => Object.entries(arrumado).some(([b, y]) => {
+      if (a >= b) return false;
+      const [ax, ay, aw, ah] = x.split(',').map(Number); const [bx, by, bw, bh] = y.split(',').map(Number);
+      return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
+    })).map(([a]) => a);
+    checar('os outros desviam do fixado', sobrepostos.length === 0, sobrepostos.join());
+    checar('fixado vai para o layout salvo', (await layoutSalvo('nnav0')).preso === true);
+    await print('navegar-fixado');
+    await recarregar();
+    checar('reabrir mantém o fixado e o lugar', (await caixas()).nnav0 === movida && await js(`Boolean(${no('nnav0')}.querySelector('.fixar.preso'))`), (await caixas()).nnav0);
+    await botao('nnav0', 'fixar');
+    await esperar(300);
+    checar('soltar não faz o bloco pular', (await caixas()).nnav0 === movida);
+    await clicar('.barra button', 'Arrumar');
+    await esperar(1000);
+    checar('solto, o Arrumar volta a valer', (await caixas()).nnav0 === inicio.nnav0, (await caixas()).nnav0);
+
+    // Focar e voltar
+    const z0 = await zoom();
+    await botao('tnav2', 'focar');
+    await esperar(700);
+    const area = await js(`(() => { const r = ${visivel}.querySelector('.area').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })()`);
+    const f = await naTela('tnav2');
+    checar('focar aproxima e enquadra o bloco', (await zoom()) > z0 && f[3] > area[3] * 0.85 && f[1] >= area[1] && f[1] + f[3] <= area[1] + area[3] + 1, `zoom ${z0} -> ${await zoom()}, bloco ${f}, área ${area}`);
+    await print('navegar-foco');
+    await botao('tnav2', 'focar');
+    await esperar(700);
+    checar('de novo no botão volta à vista de antes', Math.abs((await zoom()) - z0) < 0.01, String(await zoom()));
+
+    // Lista de blocos
+    await tecla('B');
+    await esperar(400);
+    const itens = await js(`[...document.querySelectorAll('.menu-blocos .item-bloco .titulo')].map((e) => e.textContent)`);
+    checar('Ctrl+Shift+B lista os blocos abertos', itens.length === 5 && itens.some((t) => t.startsWith('Conversa 3')) && itens.includes('Início'), itens.join(' | '));
+    await print('navegar-lista');
+    await clicar('.item-bloco', 'Conversa 3');
+    await esperar(1000);
+    const c3 = await naTela('tnav3');
+    checar('escolher leva até o bloco', c3[0] >= area[0] && c3[0] + c3[2] <= area[0] + area[2] && c3[1] >= area[1] - 1 && c3[1] + c3[3] <= area[1] + area[3] + 1, c3.join());
+    await abrirProjeto('GarimpaTech');
+    await esperar(2500);
+    await tecla('B');
+    await esperar(400);
+    const outros = await js(`[...document.querySelectorAll('.menu-blocos .titulo-grupo')].map((e) => e.textContent).join()`);
+    await clicar('.item-bloco', 'Conversa 1');
+    await esperar(1800);
+    checar('pula para bloco de outro projeto aberto', outros.includes('Geral') && (await js(`${visivel}.querySelector('.nome-espaco').textContent`)) === 'Geral', outros);
+
+    // Lado a lado e de volta
+    const pids = () => ['tnav1', 'tnav2', 'tnav3'].map((i) => terminais.get(i)?.proc.pid).join();
+    const antes = await caixas();
+    const pidsAntes = pids();
+    await clicar('.barra button', 'Lado a lado');
+    await esperar(900);
+    const lado = await Promise.all(['tnav1', 'tnav2', 'tnav3'].map(naTela));
+    checar('três conversas lado a lado, mesma altura, sem sobrepor', lado.every((c, i) => c[1] === lado[0][1] && c[3] === lado[0][3] && (i === 0 || c[0] >= lado[i - 1][0] + lado[i - 1][2])) && lado[2][0] + lado[2][2] <= area[0] + area[2], JSON.stringify(lado));
+    checar('os outros blocos somem da vista', (await js(`getComputedStyle(${no('nnav0')}).visibility`)) === 'hidden');
+    checar('nenhuma sessão reinicia', pids() === pidsAntes, pids());
+    const s1 = await layoutSalvo('tnav1');
+    checar('o layout salvo guarda o lugar de antes', [s1.x, s1.y, s1.width, s1.height].join() === antes.tnav1, JSON.stringify(s1).slice(0, 120));
+    await print('navegar-lado');
+    await clicar('.barra button', '+ Sessão');
+    await esperar(1500);
+    checar('sessão nova entra na fila', (await js(`${visivel}.querySelectorAll('.na-pilha').length`)) === 4);
+    const nova = await js(`[...${visivel}.querySelectorAll('.na-pilha')].map((e) => e.dataset.id).find((i) => !i.startsWith('tnav'))`);
+    await js(`${no(nova)}.querySelector('.fechar').click()`);
+    await esperar(900);
+    checar('sessão fechada sai da fila', (await js(`${visivel}.querySelectorAll('.na-pilha').length`)) === 3);
+    await tecla('L');
+    await esperar(900);
+    const depois = await caixas();
+    checar('desempilhar devolve cada bloco ao lugar e tamanho', JSON.stringify(depois) === JSON.stringify(antes), JSON.stringify({ antes, depois }));
+    checar('e as sessões continuam as mesmas', pids() === pidsAntes);
+    await tecla('L');
+    await esperar(700);
+    await js(`window.dispatchEvent(new CustomEvent('kc:ir', { detail: { espaco: 'geral', no: 'nnav1' } }))`);
+    await esperar(1300);
+    checar('ir para um bloco fora da fila desempilha', !(await js(`Boolean(${visivel}.querySelector('.na-pilha'))`)) && (await js(`getComputedStyle(${no('nnav1')}).visibility`)) === 'visible');
+  }
+
   const falhas = resultados.filter((r) => !r.ok);
   console.log(`[suite] fase ${fase}: ${resultados.length - falhas.length}/${resultados.length} ok${falhas.length ? ` — falharam: ${falhas.map((f) => f.nome).join('; ')}` : ''}`);
 };
