@@ -1,5 +1,5 @@
 // Um espaço de trabalho: o canvas de um projeto (terminais, subagentes, navegador, nota, tarefas) e o layout dele.
-import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow, Background, Controls, MiniMap, applyNodeChanges, applyEdgeChanges, useReactFlow,
 } from '@xyflow/react';
@@ -7,6 +7,10 @@ import {
   api, tiposDeNo, noTerminal, noNota, noTarefa, noGit, NO_NAVEGADOR, EspacoContexto, ModoContexto,
   PASTA_PADRAO, ALTURA_TERM, LARGURA_TERM, LARGURA_AG, ALTURA_AG,
 } from './blocos.jsx';
+import { AcoesContexto } from './base.js';
+import { arrumar } from './arrumar.js';
+import { receberMidia, tamanhoMidia } from './midia.jsx';
+import { NO_OLHO } from './olho.jsx';
 
 export const TIPO_ARRASTO_TAREFA = 'application/x-katarina-tarefa';
 
@@ -15,7 +19,7 @@ export const TIPO_ARRASTO_TAREFA = 'application/x-katarina-tarefa';
 // Ao reabrir, cada terminal volta com uma sessão nova do claude.
 
 function salvarLayout(nos, arestas, visao) {
-  const caixa = (n) => ({ id: n.id, type: n.type, x: n.position.x, y: n.position.y, width: n.width, height: n.height });
+  const caixa = (n) => ({ id: n.id, type: n.type, x: n.position.x, y: n.position.y, width: n.width, height: n.height, fixo: n.data.fixo, tamFixo: n.data.tamFixo });
   const salvos = [];
   for (const n of nos) {
     // sessionId: ao reabrir, o terminal retoma a mesma conversa (claude --resume).
@@ -25,7 +29,8 @@ function salvarLayout(nos, arestas, visao) {
     else if (n.type === 'nota') salvos.push({ ...caixa(n), caminho: n.data.caminho });
     else if (n.type === 'tarefa') salvos.push({ ...caixa(n), tarefa: n.data });
     else if (n.type === 'git') salvos.push({ ...caixa(n), pasta: n.data.pasta });
-    else if (n.type === 'navegador') salvos.push(caixa(n));
+    else if (n.type === 'midia') salvos.push({ ...caixa(n), midia: n.data });
+    else if (n.type === 'navegador' || n.type === 'olho') salvos.push(caixa(n));
   }
   const ids = new Set(salvos.map((n) => n.id));
   const ligacoes = arestas
@@ -34,9 +39,16 @@ function salvarLayout(nos, arestas, visao) {
   return { nos: salvos, arestas: ligacoes, visao };
 }
 
+// fixo = o usuário moveu o bloco; tamFixo = mudou o tamanho. O resto é da arrumação automática.
 function restaurarNos(salvos) {
-  return salvos.map((s) => {
-    const extra = { id: s.id, width: s.width, height: s.height };
+  const nos = salvos.map((s) => { const n = restaurarNo(s); return { ...n, data: { ...n.data, fixo: s.fixo, tamFixo: s.tamFixo } }; });
+  return nos.some((n) => n.type === 'olho') ? nos : [...nos, NO_OLHO];
+}
+
+function restaurarNo(s) {
+    // Conversa salva antes do chat (bloco deitado): sem tamanho escolhido pelo usuário, usa o novo.
+    const chatSemTamanho = s.type === 'terminal' && (s.comando ?? 'claude') === 'claude' && !s.tamFixo;
+    const extra = { id: s.id, width: chatSemTamanho ? undefined : s.width, height: chatSemTamanho ? undefined : s.height };
     const pos = { x: s.x, y: s.y };
     if (s.type === 'terminal') {
       // Terminal de app (PowerShell, CMD…) reabre com o mesmo comando; só a sessão do claude retoma a conversa.
@@ -46,8 +58,9 @@ function restaurarNos(salvos) {
     if (s.type === 'nota') return noNota(s.caminho, pos, extra);
     if (s.type === 'tarefa') return noTarefa(s.tarefa, pos, extra);
     if (s.type === 'git') return noGit(s.pasta, pos, extra);
+    if (s.type === 'midia') return { id: s.id, type: 'midia', position: pos, dragHandle: '.cabecalho', width: s.width, height: s.height, data: s.midia };
+    if (s.type === 'olho') return { ...NO_OLHO, position: pos };
     return { ...NO_NAVEGADOR, position: pos, width: s.width, height: s.height };
-  });
 }
 
 // Espaço novo: terminal da Katarina na pasta do projeto, a nota do projeto e o navegador.
@@ -105,14 +118,17 @@ function BotaoServico({ id, nome, ativo }) {
   );
 }
 
-export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
-  const [nos, setNos] = useState(() => (salvo?.nos?.length ? restaurarNos(salvo.nos) : nosNovos(info)));
+export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera }) {
+  const [nos, setNos] = useState(() => arrumar(salvo?.nos?.length ? restaurarNos(salvo.nos) : [...nosNovos(info), NO_OLHO]));
   const [arestas, setArestas] = useState(() => salvo?.arestas || []);
   const [pasta, setPasta] = useState(info.pasta || PASTA_PADRAO);
+  // Espaço novo, ou salvo antes da arrumação automática: a tela começa mostrando a conversa e o olho.
+  const [espacoNovo] = useState(() => !salvo?.nos?.some((n) => n.type === 'olho'));
   const visao = useRef(salvo?.visao || { x: 0, y: 0, zoom: 1 });
   const timersNavegador = useRef(new Map());
   const { screenToFlowPosition, fitView } = useReactFlow();
   const modo = useContext(ModoContexto);
+  const arrastando = useRef(false);
   const nosRef = useRef(nos);
   nosRef.current = nos;
   const ativoRef = useRef(ativo);
@@ -123,6 +139,60 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
     const espera = setTimeout(() => api.espacosGravar(id, { ...info, ...salvarLayout(nos, arestas, visao.current) }), 500);
     return () => clearTimeout(espera);
   }, [nos, arestas]);
+
+  // Arrumação: roda quando um bloco entra, sai, muda de tamanho ou é movido pelo usuário (que fica onde ele pôs).
+  const forma = nos.map((n) => `${n.id}:${n.width}x${n.height}${n.data.fixo ? `@${Math.round(n.position.x)},${Math.round(n.position.y)}` : ''}`).join('|');
+  useLayoutEffect(() => { if (!arrastando.current) setNos(arrumar); }, [forma]);
+
+  // Bloco de vídeo ou imagem acompanha a proporção do arquivo, até o usuário escolher um tamanho.
+  const proporcoes = nos.filter((n) => n.type === 'midia').map((n) => `${n.id}:${n.data.prop}:${n.data.comparar}:${n.data.versoes[n.data.atual]?.notas.length > 0}`).join('|');
+  useLayoutEffect(() => {
+    setNos((ns) => ns.map((n) => {
+      if (n.type !== 'midia' || n.data.tamFixo) return n;
+      const t = tamanhoMidia(n.data.tipo, n.data.prop || 9 / 16, n.data.comparar);
+      if (n.data.versoes[n.data.atual]?.notas.length) t.height += 84;
+      return t.width === n.width && t.height === n.height ? n : { ...n, ...t };
+    }));
+  }, [proporcoes]);
+
+  // O que espera o usuário aqui: conversas paradas e vídeos sem OK. Alimenta o olho e a barra lateral.
+  const pendencias = nos.flatMap((n) => {
+    if (n.type === 'terminal' && n.data.aviso) return [{ id: n.id, titulo: n.data.titulo, motivo: n.data.aviso.tipo === 'permissao' ? 'precisa de permissão' : 'sua vez', peso: n.data.aviso.tipo === 'permissao' ? 0 : 2 }];
+    if (n.type === 'midia') { const v = n.data.versoes[n.data.atual]; if (v?.estado === 'espera') return [{ id: n.id, titulo: `${n.data.titulo}${n.data.versoes.length > 1 ? `, v${v.v}` : ''}`, motivo: 'para aprovar', peso: 1 }]; }
+    return [];
+  }).sort((a, b) => a.peso - b.peso);
+  const trabalhando = nos.filter((n) => n.type === 'terminal' && n.data.sessao?.status === 'busy').length;
+  const resumo = JSON.stringify([pendencias, trabalhando]);
+  useEffect(() => { aoMudarEspera(id, { midias: pendencias.filter((p) => p.peso === 1).map((p) => p.id), trabalhando }); }, [resumo]);
+
+  // Uma resposta vai para a conversa que fez o arquivo ou, se ela fechou, para a primeira aberta no projeto.
+  const acoesRef = useRef(null);
+  acoesRef.current = {
+    enviar: async (sessao, texto) => {
+      const conversas = nosRef.current.filter((n) => n.type === 'terminal' && n.data.comando === 'claude' && !n.data.encerrado);
+      const alvo = conversas.find((n) => n.id === sessao) || conversas[0];
+      return alvo ? api.conversaEnviar(alvo.id, texto) : { erro: 'Nenhuma conversa aberta neste projeto. Abra uma em + Sessão.' };
+    },
+    mostrar: (caminho, sessao) => porMidias([caminho], sessao),
+    irNo: (no) => fazer.current({ tipo: 'focar', no }),
+  };
+  const acoes = useMemo(() => ({
+    pendencias, trabalhando,
+    enviar: (...a) => acoesRef.current.enviar(...a), mostrar: (...a) => acoesRef.current.mostrar(...a), irNo: (...a) => acoesRef.current.irNo(...a),
+  }), [resumo]);
+  const contexto = useMemo(() => ({ ativo, id }), [ativo, id]);
+
+  const verNo = (no) => setTimeout(() => fitView({ nodes: [{ id: no }], duration: 400, maxZoom: 1, padding: 0.15 }), 120);
+  // Põe arquivos no canvas a pedido do usuário (botão, arrastar, clique no chat) e leva a tela até o último.
+  const porMidias = async (caminhos, sessao) => {
+    const infos = (await Promise.all(caminhos.map((c) => api.midiaInfo(c)))).filter(Boolean);
+    if (!infos.length) return;
+    let lista = nosRef.current;
+    let ultimo;
+    for (const i of infos) { const x = receberMidia(lista, i, sessao); lista = x.nos; ultimo = x.id; }
+    setNos(lista);
+    verNo(ultimo);
+  };
 
   // A barra lateral conta, por espaço, os terminais que estão esperando o usuário.
   const idsTerminais = nos.filter((n) => n.type === 'terminal').map((n) => n.id).join(',');
@@ -138,6 +208,8 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
 
   useEffect(() => {
     const desligar = [
+      // Vídeo, imagem ou áudio que a Katarina mostrou (no texto, no Telegram ou por canvas_mostrar).
+      api.aoMidiaNova((idT, m) => { if (m && (idT ? meu(idT) : ativoRef.current)) setNos((ns) => receberMidia(ns, m, idT).nos); }),
       api.aoFimTerminal((idT) => mudarDados(idT, () => ({ encerrado: true }))),
       api.aoStatusSessao((idT, sessao) => mudarDados(idT, () => ({ sessao }))),
       api.aoAvisoSessao((idT, aviso) => mudarDados(idT, () => ({ aviso }))),
@@ -200,7 +272,22 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
     return () => desligar.forEach((f) => f());
   }, []);
 
-  const onNodesChange = useCallback((mud) => setNos((ns) => applyNodeChanges(mud, ns)), []);
+  const onNodesChange = useCallback((mud) => {
+    const medidos = new Set(mud.filter((m) => m.type === 'dimensions' && m.resizing).map((m) => m.id));
+    setNos((ns) => {
+      const novos = applyNodeChanges(mud, ns);
+      return medidos.size ? novos.map((n) => (medidos.has(n.id) ? { ...n, data: { ...n.data, fixo: true, tamFixo: true } } : n)) : novos;
+    });
+  }, []);
+  const soltou = (_e, _n, movidos) => {
+    arrastando.current = false;
+    const ids = new Set(movidos.map((n) => n.id));
+    setNos((ns) => ns.map((n) => (ids.has(n.id) ? { ...n, data: { ...n.data, fixo: true } } : n)));
+  };
+  const arrumarTudo = () => {
+    setNos((ns) => arrumar(ns.map((n) => (n.data.fixo ? { ...n, data: { ...n.data, fixo: false } } : n))));
+    setTimeout(() => fitView({ duration: 400, maxZoom: 1, padding: 0.06 }), 320);
+  };
   const onEdgesChange = useCallback((mud) => setArestas((as) => applyEdgeChanges(mud, as)), []);
   const onNodesDelete = useCallback((apagados) => {
     const ids = new Set(apagados.map((n) => n.id));
@@ -210,7 +297,9 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
 
   const abrirSessao = () => {
     const nome = pasta.split(/[\\/]/).filter(Boolean).pop() || 'sessão';
-    setNos((ns) => [...ns, noTerminal(nome, pasta, { x: 40, y: abaixoDeTudo() + 60 })]);
+    const novo = noTerminal(nome, pasta, { x: 40, y: abaixoDeTudo() + 60 });
+    setNos((ns) => [...ns, novo]);
+    verNo(novo.id);
   };
 
   // Sem o bloco do navegador no canvas, o Chrome do espaço não transmite a tela (e pode hibernar).
@@ -218,8 +307,8 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
   useEffect(() => { api.navBloco(id, temNavegador); }, [temNavegador]);
 
   const mostrarNavegador = () => {
-    if (nosRef.current.some((n) => n.type === 'navegador')) fitView({ nodes: [{ id: NO_NAVEGADOR.id }], duration: 400, maxZoom: 1 });
-    else setNos((ns) => [...ns, { ...NO_NAVEGADOR, position: meioDaTela() }]);
+    if (!nosRef.current.some((n) => n.type === 'navegador')) setNos((ns) => [...ns, { ...NO_NAVEGADOR, position: meioDaTela() }]);
+    verNo(NO_NAVEGADOR.id);
   };
 
   // Apps: a lista vem do apps.json (lido a cada abertura do menu, para pegar o que foi adicionado).
@@ -236,19 +325,26 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
     setApps(null);
     if (a.tipo === 'navegador') mostrarNavegador();
     else if (a.tipo === 'sessao') abrirSessao();
-    else if (a.tipo === 'terminal') setNos((ns) => [...ns, noTerminal(a.nome, a.pasta || pasta, meioDaTela(), { comando: a.comando || '' })]);
+    else if (a.tipo === 'terminal') incluir(noTerminal(a.nome, a.pasta || pasta, meioDaTela(), { comando: a.comando || '' }));
     else if (a.tipo === 'nota') setPedindo({ tipo: 'nota', texto: '' });
-    else if (a.tipo === 'git') setNos((ns) => [...ns, noGit(info.pasta || pasta, meioDaTela())]);
+    else if (a.tipo === 'git') incluir(noGit(info.pasta || pasta, meioDaTela()));
     else if (a.tipo === 'site' && a.url) { mostrarNavegador(); api.navNovaAba(id, a.url); }
     else if (a.tipo === 'programa') api.appsPrograma(indice);
     else if (a.tipo === 'editar') api.appsEditar();
   };
 
-  const limparConcluidos = () =>setNos((ns) => ns.filter((n) => !(n.type === 'agente' && n.data.status === 'concluido')));
+  const incluir = (no) => { setNos((ns) => [...ns, no]); verNo(no.id); };
+  const limparConcluidos = () => setNos((ns) => ns.filter((n) => !(n.type === 'agente' && n.data.status === 'concluido')
+    && !(n.type === 'midia' && n.data.versoes[n.data.atual]?.estado === 'aprovado')));
 
   // Tarefa arrastada da barra lateral (ou escolhida no Ctrl+K): bloco da tarefa e, abaixo, uma sessão da
   // Katarina com a tarefa como primeiro pedido, ligada a ela.
   const soltar = (ev) => {
+    if (ev.dataTransfer.files.length) {
+      ev.preventDefault();
+      porMidias([...ev.dataTransfer.files].map((f) => api.caminhoDoArquivo(f)));
+      return;
+    }
     const bruto = ev.dataTransfer.getData(TIPO_ARRASTO_TAREFA);
     if (!bruto) return;
     ev.preventDefault();
@@ -304,7 +400,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
     setPedindo(null);
     if (tipo === 'nota') {
       const caminho = await api.notaCriar(texto);
-      setNos((ns) => [...ns, noNota(caminho, meioDaTela())]);
+      incluir(noNota(caminho, meioDaTela()));
     } else {
       MODELOS[tipo].criar(texto);
     }
@@ -316,6 +412,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
       + 'Trabalhe nela. Quando estiver feita, marque como concluída com a ferramenta tarefa_concluir.';
     const sessao = noTerminal(`Tarefa: ${tarefa.texto.slice(0, 40)}`, info.pasta || PASTA_PADRAO, { x: pos.x, y: pos.y + 170 }, { promptInicial: prompt });
     setNos((ns) => [...ns, bloco, sessao]);
+    verNo(sessao.id);
     setArestas((as) => [...as, {
       id: `t:${bloco.id}:${sessao.id}`, source: bloco.id, sourceHandle: 'baixo', target: sessao.id, targetHandle: 'cima',
       className: 'ligacao tarefa', type: 'smoothstep',
@@ -327,13 +424,17 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
   fazer.current = (a) => {
     if (a.tipo === 'nova-sessao') abrirSessao();
     else if (a.tipo === 'focar') {
-      fitView({ nodes: [{ id: a.no }], duration: 400, maxZoom: 1 });
+      fitView({ nodes: [{ id: a.no }], duration: 400, maxZoom: 1, padding: 0.15 });
       setTimeout(() => window.dispatchEvent(new CustomEvent('kc:focar-terminal', { detail: a.no })), 450);
-    } else if (a.tipo === 'nota') setNos((ns) => [...ns, noNota(a.caminho, meioDaTela())]);
+    } else if (a.tipo === 'nota') {
+      const aberta = nosRef.current.find((n) => n.type === 'nota' && n.data.caminho === a.caminho);
+      if (aberta) verNo(aberta.id);
+      else incluir(noNota(a.caminho, meioDaTela()));
+    }
     else if (a.tipo === 'tarefa') criarTarefa(a.tarefa, meioDaTela());
     else if (a.tipo === 'retomar') {
       // Conversa antiga achada no Ctrl+K: um terminal que retoma ela (claude --resume) na pasta dela.
-      setNos((ns) => [...ns, noTerminal(a.titulo || 'Conversa retomada', a.pasta || info.pasta || PASTA_PADRAO, meioDaTela(), { retomar: a.sessionId })]);
+      incluir(noTerminal(a.titulo || 'Conversa retomada', a.pasta || info.pasta || PASTA_PADRAO, meioDaTela(), { retomar: a.sessionId }));
     }
   };
   useEffect(() => {
@@ -343,7 +444,8 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
   }, [id]);
 
   return (
-    <EspacoContexto.Provider value={{ ativo, id }}>
+    <EspacoContexto.Provider value={contexto}>
+    <AcoesContexto.Provider value={acoes}>
       <div className="espaco">
         <div className="barra">
           <span className="nome-espaco">{info.nome}</span>
@@ -368,6 +470,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
             )}
           </div>
           <button onClick={() => setPedindo({ tipo: 'nota', texto: '' })}>+ Nota</button>
+          <button title="Pôr vídeo, imagem ou áudio no canvas (ou arraste o arquivo para cá)" onClick={async () => porMidias(await api.midiaEscolher(info.pasta || pasta))}>+ Vídeo</button>
           <select
             className="modelos"
             value=""
@@ -388,9 +491,10 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
               onBlur={() => { if (!pedindo.texto.trim()) setPedindo(null); }}
             />
           )}
-          <button className="discreto" onClick={limparConcluidos} title="Tira do canvas os subagentes concluídos">Limpar concluídos</button>
+          <button className="discreto" onClick={arrumarTudo} title="Volta tudo para o lugar, inclusive o que você moveu">Arrumar</button>
+          <button className="discreto" onClick={limparConcluidos} title="Tira do canvas os vídeos aprovados e os subagentes que terminaram">Limpar</button>
         </div>
-        <div ref={area} className="area" onDragOver={(e) => { if (e.dataTransfer.types.includes(TIPO_ARRASTO_TAREFA)) e.preventDefault(); }} onDrop={soltar}>
+        <div ref={area} className="area" onDragOver={(e) => { if (e.dataTransfer.types.includes(TIPO_ARRASTO_TAREFA) || e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={soltar}>
           <ReactFlow
             nodes={nos}
             edges={arestas}
@@ -398,10 +502,14 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onNodesDelete={onNodesDelete}
+            onNodeDragStart={() => { arrastando.current = true; }}
+            onNodeDragStop={soltou}
             deleteKeyCode={null}
             minZoom={0.2}
             maxZoom={1.5}
             defaultViewport={visao.current}
+            fitView={espacoNovo}
+            fitViewOptions={{ nodes: nos.filter((n) => ['terminal', 'olho', 'midia'].includes(n.type)).slice(0, 3).map((n) => ({ id: n.id })), maxZoom: 1, padding: 0.06 }}
             onMoveEnd={(_e, v) => {
               visao.current = v;
               api.espacosGravar(id, { ...info, ...salvarLayout(nosRef.current, arestas, v) });
@@ -409,12 +517,14 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais }) {
             proOptions={{ hideAttribution: true }}
             colorMode={modo}
           >
-            <Background gap={24} color="var(--color-border-emphasized)" />
-            <Controls />
-            <MiniMap pannable zoomable nodeColor={(n) => ({ terminal: '#c792ea', nota: '#c3e88d', tarefa: '#ffcb6b' }[n.type] || '#82aaff')} />
+            <Background gap={24} color="var(--color-border)" />
+            <Controls orientation="horizontal" position="bottom-right" showInteractive={false} />
+            {/* Só com muitos blocos: em poucos, ele cobria os botões do que está no canto. */}
+            {nos.length > 9 && <MiniMap position="bottom-left" pannable zoomable nodeColor={(n) => ({ terminal: '#a79fae', midia: '#e0476f', olho: '#e0476f' }[n.type] || '#57495f')} />}
           </ReactFlow>
         </div>
       </div>
+    </AcoesContexto.Provider>
     </EspacoContexto.Provider>
   );
 }
