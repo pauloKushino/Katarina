@@ -10,7 +10,11 @@ Faz parte da **Katarina**, uma assistente que roda no Claude Code e usa um vault
 - **Conversa limpa**: cada sessão da Katarina é um chat, lido da transcrição do Claude Code. O terminal roda atrás ("Ver terminal"). Dá para colar print, arrastar arquivo, responder permissões e interromper.
 - **Vídeos, imagens e áudios**: o que a Katarina cita, manda pelo Telegram ou mostra com `canvas_mostrar` aparece sozinho. Comentário no segundo exato (com o quadro), aprovação e comparação de versões (`ep10-v1.mp4`, `ep10-v2.mp4` dividem um bloco). A resposta vai para a sessão que fez o arquivo.
 - **O olho**: mostra se ela trabalha, espera você ou está livre, com a fila do que falta você ver.
-- **Arrumação automática**: os blocos entram no lugar sem se sobrepor; o que você move fica onde está ("Arrumar" devolve tudo).
+- **Arrumação automática**: os blocos entram no lugar sem se sobrepor; o que você move fica onde está ("Arrumar" devolve tudo, menos o que está fixado).
+- **Navegar**: focar um bloco, fixar no lugar, lista de blocos abertos (Ctrl+Shift+B, também de outros projetos) e conversas lado a lado (Ctrl+Shift+L), que voltam ao lugar ao desempilhar.
+- **Mapa dos agentes** (Ctrl+Shift+A): os de `~/.claude/agents` por área (`agentes.js`, ou `area:` no próprio agente). Quem aparece trabalhando vem das transcrições das sessões abertas. Clicar abre uma conversa com `claude --agent`.
+- **Fale com a Katarina** (Ctrl+Shift+F): a caixa do pé abre a conversa no projeto certo. O destino vem de `@projeto`, da lista, do nome no texto ou de uma sugestão do Claude Haiku pela assinatura (`destino.js`), que o usuário confirma.
+- **Permissão que se resolve sozinha** (`permissao.js`): some da espera quando há prova (resultado da ferramenta ou menu que saiu da tela).
 - **Terminais reais** (node-pty + xterm) rodando o Claude Code, com custo/tokens da sessão e aviso quando a sessão precisa de você.
 - **Subagentes ao vivo**, ligados por seta à sessão que os abriu.
 - **Navegador** (Chrome por CDP) com perfil próprio por projeto.
@@ -38,3 +42,5 @@ KC_TESTE=<pasta-prints> KC_TESTE_SEM_CLAUDE=1 KC_TESTE_SUITE=2 npx electron .
 ```
 
 Outras fases: `KC_TESTE_SUITE=layout` (clica em tudo em duas larguras e mede tamanhos; `KC_LAYOUT_VOLTAS=n` repete) e `KC_TESTE_SUITE=projetos` (criar, remover e restaurar projeto). `KC_TESTE_SUITE=v3` testa chat, mídia, aprovação e arrumação (precisa do ffmpeg). A fase 3 pede `KC_HIBERNAR_MS=8000`; a 4 e a `celular`, `KC_TELEGRAM_MS=3000`.
+
+Também: `navegar`, `agentes`, `falar`, `v3`, `celular`, `historico`, `renders` e `desempenho` (só mede; compare com outra versão medida na mesma hora).

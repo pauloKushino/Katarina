@@ -1255,6 +1255,8 @@ module.exports = async function suite(fase, c) {
   if (fase === 'desempenho') {
     // Mede, não aprova: um Geral carregado (3 conversas trabalhando, 3 subagentes, 4 notas, git e 4 imagens), parado,
     // arrastando a tela e movendo um bloco. Compare sempre com outra versão medida na mesma hora (o PC muda).
+    await abrirProjeto('Geral');
+    await esperar(1500);
     const { app } = require('electron');
     const { monitorEventLoopDelay } = require('perf_hooks');
     const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'kc-teste-perf-'));
