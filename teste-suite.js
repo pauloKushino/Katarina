@@ -752,6 +752,58 @@ module.exports = async function suite(fase, c) {
     const aviso = [...c.avisosDeTeste].reverse().find((a) => a.canal === 'telegram')?.texto || '';
     checar('aviso do Telegram com código, comando e instruções', aviso.includes(`\`${codigo}\``) && aviso.includes('git push origin main') && aviso.includes('permitir sempre'), aviso);
     await chamar('/responder', { sessao: codigo, resposta: 'negar' });
+
+    // Pedido que se resolve sem o usuário (caso real de 31/12): sessão de mentira com transcrição temporária
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'kc-teste-perm-'));
+    const base = path.join(dir, '00000000-0000-4000-8000-0000000000cc');
+    fs.mkdirSync(path.join(base, 'subagents'), { recursive: true });
+    fs.writeFileSync(`${base}.jsonl`, '');
+    t.simulada = true; t.pastaSessao = base; t.principal = null;
+    t.sessao = { sessionId: path.basename(base), nome: 'teste', status: 'busy', cwd: dir };
+    const usar = (id, arq = base) => fs.appendFileSync(`${arq}.jsonl`, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'x' } }] } })}\n`);
+    const resultado = (id, arq = base) => fs.appendFileSync(`${arq}.jsonl`, `${JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'denied by a built-in check' }] } })}\n`);
+    const evento = (notificacao) => c.receberEvento({ sessionId: t.sessao.sessionId, notificacao, mensagem: notificacao === 'permission_prompt' ? 'Claude needs your permission' : 'Claude is waiting for your input' });
+    const avisos = () => c.avisosDeTeste.filter((a) => a.canal === 'telegram').length;
+    const ESPERA = Number(process.env.KC_TELEGRAM_MS || 3000);
+    const limpar = async () => { t.proc.write('cls\r'); await esperar(800); definirAviso(idTerm, null); };
+    await esperar(1500);
+
+    // 1. Negado pela trava, com outras coisas terminando em paralelo e o idle_prompt no meio; o menu nunca foi lido
+    await limpar();
+    const sub = path.join(base, 'subagents', 'agent-p1');
+    usar('perm'); usar('paralela'); usar('do-sub', sub);
+    let n = avisos();
+    janela.blur();
+    evento('permission_prompt');
+    await esperar(400);
+    checar('pedido de permissão marca a sessão', t.aviso?.tipo === 'permissao');
+    resultado('paralela'); resultado('do-sub', sub); usar('outra'); resultado('outra');
+    evento('idle_prompt');
+    await esperar(1800);
+    checar('outra ferramenta, subagente e idle_prompt não cancelam o pedido', t.aviso?.tipo === 'permissao', JSON.stringify(t.aviso));
+    resultado('perm');
+    await esperar(ESPERA + 2500);
+    checar('negado sem o usuário: some o "precisa de você"', t.aviso?.tipo !== 'permissao', JSON.stringify(t.aviso));
+    checar('e o aviso no Telegram não sai', avisos() === n, `${n} -> ${avisos()}`);
+
+    // 2. Continua aberto: menu na tela, idle_prompt e paralela terminando; o aviso sai
+    await limpar();
+    menu('F');
+    await esperar(1800);
+    usar('perm2'); usar('paralela2');
+    n = avisos();
+    evento('permission_prompt');
+    await esperar(300);
+    resultado('paralela2');
+    evento('idle_prompt');
+    await esperar(ESPERA + 2500);
+    checar('permissão ainda aberta: continua esperando e avisa', t.aviso?.tipo === 'permissao' && avisos() === n + 1, `${JSON.stringify(t.aviso)} ${n} -> ${avisos()}`);
+    // 3. O menu some da tela sem passar pelo canvas (a transcrição ainda não disse nada)
+    t.proc.write('3');
+    await esperar(6500);
+    checar('menu que some da tela também limpa', t.aviso?.tipo !== 'permissao', JSON.stringify(t.aviso));
+    checar('sessão trabalhando não vira "sua vez"', !t.aviso, JSON.stringify(t.aviso));
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 
   if (fase === 'historico') {

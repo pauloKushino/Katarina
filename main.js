@@ -11,6 +11,7 @@ const midia = require('./midia.js');
 const renders = require('./renders.js');
 const agentes = require('./agentes.js');
 const destino = require('./destino.js');
+const permissoes = require('./permissao.js');
 
 const KATARINA_DIR = 'C:\\Users\\User\\Katarina';
 const VAULT = (() => {
@@ -166,6 +167,10 @@ function receberEvento(p) {
   // O "esperando sua resposta" (idle_prompt) chega ~60s depois e não pode rebaixar um pedido de permissão
   // ainda aberto: isso cancelaria o aviso no Telegram. Só o usuário digitando limpa a permissão.
   const rebaixaria = !permissao && terminais.get(id)?.aviso?.tipo === 'permissao';
+  if (id && permissao) {
+    atualizarAgentes(); // o comando que pediu já está na transcrição: lê antes de anotar o que está pendente
+    permissoes.abrir(terminais.get(id));
+  }
   if (id && !rebaixaria) definirAviso(id, { tipo: permissao ? 'permissao' : 'vez', mensagem: String(p.mensagem || '').slice(0, 200) });
   return id;
 }
@@ -174,8 +179,31 @@ function definirAviso(id, aviso) {
   const t = terminais.get(id);
   if (!t || JSON.stringify(t.aviso || null) === JSON.stringify(aviso)) return;
   t.aviso = aviso;
+  if (aviso?.tipo !== 'permissao') t.permissao = null;
   enviar('sessao:aviso', id, aviso);
   avisarForaDoCanvas(id, t, aviso);
+}
+
+// O pedido se resolveu sem o usuário (ver permissao.js): some o "precisa de você" e, com ele, o aviso de 3 minutos.
+function permissaoResolvida(id, t, prova) {
+  if (terminais.get(id) !== t || t.aviso?.tipo !== 'permissao') return;
+  registrarAviso('permissão resolvida sozinha', nomeDaSessao(t), prova);
+  definirAviso(id, t.sessao?.status === 'idle' ? { tipo: 'vez' } : null);
+}
+const lerMenu = async (id) => { const linhas = await lerTela(id, 30); return linhas ? opcoesDePermissao(linhas).length > 0 : null; };
+let conferindoPermissoes = false;
+async function conferirPermissoes() {
+  if (conferindoPermissoes) return;
+  conferindoPermissoes = true;
+  try {
+    for (const [id, t] of [...terminais]) {
+      if (t.aviso?.tipo !== 'permissao') continue;
+      if (permissoes.respondida(t)) { permissaoResolvida(id, t, 'a ferramenta já teve resultado'); continue; }
+      const p = t.permissao;
+      const menu = await lerMenu(id);
+      if (p === t.permissao && permissoes.olharMenu(t, menu)) permissaoResolvida(id, t, 'o menu sumiu da tela');
+    }
+  } finally { conferindoPermissoes = false; }
 }
 
 // ---------- Aviso fora do canvas ----------
@@ -213,7 +241,13 @@ function avisarForaDoCanvas(id, t, aviso) {
   if (aviso.tipo !== 'permissao') return;
   t.timerTelegram = setTimeout(async () => {
     if (terminais.get(id) !== t || t.aviso?.tipo !== 'permissao' || janela?.isFocused()) return;
-    const pedido = trechoDoPedido(await lerTela(id, 30));
+    // Última conferência: o menu ainda está aberto? Se nunca apareceu um na tela (pergunta em outro formato), avisa.
+    atualizarAgentes();
+    const linhas = await lerTela(id, 30);
+    if (terminais.get(id) !== t || t.aviso?.tipo !== 'permissao') return;
+    const semMenu = linhas && !opcoesDePermissao(linhas).length;
+    if (permissoes.respondida(t) || (semMenu && t.permissao?.menuVisto)) { permissaoResolvida(id, t, 'conferido antes de avisar'); return; }
+    const pedido = trechoDoPedido(linhas);
     const texto = `⏳ **${nomeDaSessao(t)}** está esperando você há ${Math.round(TELEGRAM_DEPOIS / 60000)} min no Katarina Canvas (sessão \`${codigoDe(id)}\`)${t.aviso.mensagem ? `:\n${t.aviso.mensagem}` : '.'}`
       + (pedido ? `\n\n${pedido}` : '')
       + '\n\nResponda aqui: **permitir**, **permitir sempre**, **negar** ou o que quer dizer à sessão.';
@@ -328,7 +362,7 @@ function atualizarSessoes() {
     // sido lido no meio de uma gravação).
     t.semSessao = info ? 0 : (t.semSessao || 0) + 1;
     if (t.semSessao >= 3) encerrarAgentes(id, t);
-    if (info && t.ultimaSessao && t.ultimaSessao !== info.sessionId) { encerrarAgentes(id, t); t.agentes.clear(); }
+    if (info && t.ultimaSessao && t.ultimaSessao !== info.sessionId) { encerrarAgentes(id, t); t.agentes.clear(); t.pendentes?.clear(); }
     if (info) t.ultimaSessao = info.sessionId;
     if (JSON.stringify(antes) !== JSON.stringify(info)) {
       const mesma = antes && info && antes.sessionId === info.sessionId;
@@ -425,6 +459,7 @@ function acompanharPrincipal(idTerm, t) {
   for (const linha of lerNovasLinhas(t.principal)) {
     let r;
     try { r = JSON.parse(linha); } catch { continue; }
+    permissoes.anotar(t, r);
     const itens = conversa.itensDaLinha(r, t.sessao?.cwd);
     if (itens.length) enviar('conversa:itens', idTerm, itens);
     for (const i of itens) {
@@ -483,6 +518,8 @@ function lerNovasLinhas(ag) {
 function processarLinha(idTerm, ag, linha) {
   let r;
   try { r = JSON.parse(linha); } catch { return; }
+  const donoDaLinha = terminais.get(idTerm);
+  if (donoDaLinha) permissoes.anotar(donoDaLinha, r);
   const msg = r.message;
   if (!msg) return;
   if (r.type === 'user' && typeof msg.content === 'string') {
@@ -2192,6 +2229,7 @@ app.whenReady().then(() => {
   renders.vigiar(PASTA_RENDERS, (lista) => enviar('renders:mudou', lista));
   setInterval(atualizarSessoes, 1500);
   setInterval(() => { atualizarAgentes(); avisarAtivos(); }, 1000);
+  setInterval(conferirPermissoes, 2000); // só trabalha com um pedido aberto
   setInterval(hibernarOciosos, Math.min(60000, HIBERNAR_DEPOIS));
   if (process.env.KC_TESTE) janela.webContents.once('did-finish-load', () => rodarTeste(process.env.KC_TESTE));
 });
