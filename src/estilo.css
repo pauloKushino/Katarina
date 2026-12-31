@@ -1,7 +1,7 @@
 /* Visual da Katarina: quase preto e vinho, cantos redondos e um olho que diz o que ela está fazendo.
    Os nomes das variáveis são os do Astryx (os blocos já usavam); os valores são os daqui. */
 .app {
-  --color-background-body: #120e15; --color-background-surface: #1a151f; --color-background-card: #1d1822; --color-background-muted: #2a2231; --color-background-popover: #241d2a;
+  --color-background-body: #0e0b10; --color-background-surface: #17131a; --color-background-card: #1c171f; --color-background-muted: #29222e; --color-background-popover: #231c27;
   --color-text-primary: #ece9ee; --color-text-secondary: #a79fae; --color-border: #3b3342; --color-border-emphasized: #64596e;
   --color-accent: #b92a53; --color-accent-muted: #46162a;
   --color-text-success: #93cbae; --color-border-success: #3f6b57; --color-background-green: #1c2f27;
@@ -16,7 +16,7 @@
 /* O reset do tema fixa tamanho de p, li, code etc.: dentro do app eles herdam do bloco, igual nos dois temas */
 .app :where(p, li, small, code, pre, kbd, a) { font-size: inherit; line-height: inherit; }
 .app :where(h1, h2, h3, h4) { font-family: var(--font-family-body); letter-spacing: -.01em; }
-html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #120e15; color: #ece9ee; font-family: "Segoe UI", system-ui, sans-serif; }
+html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #2f0b1b; color: #ece9ee; font-family: "Segoe UI", system-ui, sans-serif; }
 .app { display: flex; flex-direction: row; height: 100%; }
 .app.carregando { align-items: center; justify-content: center; color: var(--color-text-secondary); }
 
@@ -119,17 +119,16 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #120e
 .cabecalho .fechar:hover { color: var(--color-text-error); background: var(--color-background-red); }
 
 .ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--color-border-emphasized); flex: none; }
-.ponto.trabalhando, .ponto.rodando { background: var(--color-text-warning); box-shadow: 0 0 6px var(--color-text-warning); animation: pulsar 1.2s infinite; }
+.ponto.trabalhando, .ponto.rodando { background: var(--color-text-warning); box-shadow: 0 0 6px var(--color-text-warning); }
 .ponto.ociosa { background: var(--color-text-success); }
 .ponto.concluido { background: var(--color-text-info); }
 .ponto.encerrado { background: var(--color-text-error); }
 .ponto.nota { background: var(--color-text-success); }
 /* Sessão esperando o usuário: "precisa de você" (permissão/resposta) e "sua vez" (terminou o turno) */
-.ponto.aviso-permissao { background: var(--kc-laranja); box-shadow: 0 0 8px var(--kc-laranja); animation: pulsar .8s infinite; }
-.ponto.aviso-vez { background: var(--color-text-success); box-shadow: 0 0 6px var(--color-text-success); animation: pulsar 1.6s infinite; }
-.bloco.esperando-permissao { border-color: var(--kc-laranja); box-shadow: 0 0 0 2px rgba(224,71,111,.5), 0 6px 24px rgba(0,0,0,.35); animation: brilho 1.2s infinite; }
+.ponto.aviso-permissao { background: var(--kc-laranja); box-shadow: 0 0 8px var(--kc-laranja); }
+.ponto.aviso-vez { background: var(--color-text-success); box-shadow: 0 0 6px var(--color-text-success); }
+.bloco.esperando-permissao { border-color: var(--kc-laranja); box-shadow: 0 0 0 2px rgba(224,71,111,.5), 0 6px 24px rgba(0,0,0,.35); }
 .bloco.esperando-vez { border-color: var(--color-border-success); }
-@keyframes brilho { 50% { box-shadow: 0 0 0 5px rgba(224,71,111,.25), 0 6px 24px rgba(0,0,0,.35); } }
 
 /* Nota do vault */
 .bloco.nota.selecionado { border-color: var(--color-text-success); }
@@ -214,7 +213,6 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #120e
 .texto-tarefa { padding: 8px 12px 2px; font-size: 13px; line-height: 1.4; }
 .origem-tarefa { padding: 0 12px 8px; font-size: 12px; color: var(--color-text-secondary); }
 .react-flow__edge.ligacao.tarefa .react-flow__edge-path { stroke: var(--color-text-warning); stroke-width: 2; stroke-dasharray: 6 4; }
-@keyframes pulsar { 50% { opacity: .4; } }
 
 .corpo-terminal { flex: 1; min-height: 0; padding: 4px 0 0 6px; cursor: text; }
 .corpo-terminal .xterm { height: 100%; }
@@ -277,7 +275,7 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #120e
 .barra .servico { display: inline-flex; align-items: center; gap: 6px; }
 .barra .servico .bolinha, .bolinha-servico { width: 9px; height: 9px; border-radius: 50%; background: var(--color-border-emphasized); flex: none; }
 .barra .servico.rodando .bolinha, .bolinha-servico.rodando { background: var(--color-text-success); box-shadow: 0 0 6px var(--color-text-success); }
-.barra .servico.subindo .bolinha, .barra .servico.parando .bolinha, .bolinha-servico.subindo, .bolinha-servico.parando { background: var(--color-text-warning); animation: pulsar 1s infinite; }
+.barra .servico.subindo .bolinha, .barra .servico.parando .bolinha, .bolinha-servico.subindo, .bolinha-servico.parando { background: var(--color-text-warning); }
 .barra .servico.erro .bolinha, .barra .servico.sem-docker .bolinha, .bolinha-servico.erro, .bolinha-servico.sem-docker { background: var(--color-text-error); }
 .barra .servico.rodando .botao-servico { border-color: var(--color-text-success); }
 .barra .servico .botao-servico:disabled { opacity: .6; cursor: default; }
@@ -343,13 +341,13 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #120e
 .app :is(.marca, .nome-espaco, .cabecalho strong, .cabeca-olho strong, .titulo-formulario) { font-family: var(--fonte-titulo); font-weight: 600; }
 .app :focus-visible { outline: 2px solid #ee7d9c; outline-offset: 1px; }
 
-/* A barra lateral é o vinho cheio; os tons de dentro dela mudam juntos. */
-.lateral {
-  --color-background-surface: #5a1230; --color-background-card: #480d25; --color-background-muted: #6f1c3e; --color-background-popover: #3a0b1f;
-  --color-text-primary: #fdf1f5; --color-text-secondary: #e2b9c7; --color-border: #7b2c4c; --color-border-emphasized: #a5587a;
-  --color-accent: #f4a3ba; --color-accent-muted: #120e15; --color-text-error: #ffc0b8; --color-text-success: #bfe6cf; --color-text-warning: #f5d9a0; --color-background-red: #7d2238;
-  width: 264px; border-right: 0;
+/* Lateral, topo e rodapé são a moldura vinho; os tons de dentro dela mudam juntos. */
+:is(.lateral, .barra, .falar) {
+  --color-background-surface: #2f0b1b; --color-background-card: #240715; --color-background-muted: #451327; --color-background-popover: #3a0f23;
+  --color-text-primary: #fdf1f5; --color-text-secondary: #cda3b2; --color-border: #56203a; --color-border-emphasized: #8a4763; --linha: #4b162c;
+  --color-accent: #f4a3ba; --color-accent-muted: #5c1a34; --color-text-error: #ffc0b8; --color-text-success: #bfe6cf; --color-text-warning: #f5d9a0; --color-background-red: #7d2238;
 }
+.lateral { width: 236px; border-right: 1px solid var(--linha); }
 .lateral, .lateral button { color: var(--color-text-primary); }
 .topo-lateral { height: 60px; border-bottom: 0; }
 .topo-lateral .marca { font-size: 21px; }
@@ -374,7 +372,7 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #120e
 .react-flow__node { transition: transform .25s ease-out; }
 .react-flow__node.dragging, .react-flow__node:has(.react-flow__resize-control:active) { transition: none; }
 .react-flow__handle { background: var(--color-border-emphasized); }
-.react-flow.dark { --xy-background-color: #120e15; --xy-minimap-background-color: #1a151f; --xy-minimap-mask-background-color: rgba(18,14,21,.7); --xy-controls-button-background-color: #241d2a; --xy-controls-button-background-color-hover: #332a3a; --xy-controls-button-color: #ece9ee; --xy-controls-button-border-color: #3b3342; }
+.react-flow.dark { --xy-background-color: #0e0b10; --xy-minimap-background-color: #17131a; --xy-minimap-mask-background-color: rgba(14,11,16,.7); --xy-controls-button-background-color: #241d2a; --xy-controls-button-background-color-hover: #332a3a; --xy-controls-button-color: #ece9ee; --xy-controls-button-border-color: #3b3342; }
 
 /* Olho */
 .olho { flex: none; display: block; }
@@ -385,8 +383,6 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #120e
 .olho .iris { fill: #e0476f; }
 .olho .pupila { fill: #120e15; }
 .olho.trabalhando .iris { fill: #c8d0d8; }
-.bloco-olho .olho.trabalhando .marcas { animation: girar 40s linear infinite; }
-@keyframes girar { to { transform: rotate(360deg); } }
 .lateral .olho .iris, .lateral .olho .arco { fill: #fdf1f5; stroke: none; }
 .lateral .olho .arco { fill: none; stroke: #fdf1f5; }
 .lateral .olho.trabalhando .iris { fill: #e2b9c7; }
@@ -423,7 +419,7 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #120e
 .passos, .marco, .trabalhando, .vazio-chat { font-size: 13px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .passos summary { cursor: pointer; } .passos > p { margin: 4px 0 0 14px; }
 .marco { text-align: center; }
-.trabalhando::after { content: "…"; animation: pulsar 1.4s infinite; }
+p.trabalhando::after { content: "…"; }
 .mais-falas { align-self: center; }
 .miniaturas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .miniatura { display: flex; flex-direction: column; max-width: 100%; padding: 0; overflow: hidden; background: var(--color-background-muted); border: 1px solid var(--color-border); border-radius: 10px; color: var(--color-text-primary); font: 500 13px/1.3 var(--font-family-body); cursor: pointer; text-align: left; }
@@ -583,3 +579,69 @@ button.abrir-agente { cursor: pointer; } button.abrir-agente:hover { background:
 :is(.fala.kat, .corpo-nota) ul { list-style: disc; } :is(.fala.kat, .corpo-nota) ol { list-style: decimal; padding-left: 22px; }
 :is(.fala.kat, .corpo-nota) li::marker { color: var(--color-text-secondary); }
 :is(.fala.kat, .corpo-nota) li:has(> input[type="checkbox"]) { list-style: none; }
+
+/* ---------- Acabamento ----------
+   Moldura vinho e canvas preto; texto numa família só (Chakra Petch fica no nome dela); escala 11,5 / 12 / 13 / 14 / 15;
+   linha fina no lugar de sombra; um botão cheio por área. Nada se move sem o usuário mexer: em GPU integrada, uma
+   animação sem fim custa mais que o resto da tela. */
+.app { font-size: 13px; --linha: #2b2430; --espera: #c0476a; --raio: 8px; }
+.app :is(.nome-espaco, .cabecalho strong, .cabeca-olho strong, .titulo-formulario, .mapa-agentes h2, .area-agentes h3) { font-family: var(--font-family-body); }
+.app :focus-visible { outline: 1.5px solid #ee7d9c; outline-offset: 0; }
+.icone { flex: none; display: inline-block; vertical-align: -2px; }
+.retomar-historico { display: inline-flex; align-items: center; gap: 6px; }
+.paleta { align-self: flex-start; }
+.app input[type="checkbox"] { accent-color: #b92a53; }
+.so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.topo-lateral { height: 48px; padding: 0 12px; gap: 9px; } .topo-lateral .marca { font-size: 17px; letter-spacing: .01em; } .topo-lateral .olho { width: 27px; height: 27px; }
+.selo-espera { min-width: 18px; box-sizing: border-box; padding: 0 6px; font-size: 11.5px; line-height: 18px; text-align: center; } .selo-espera.grande { font-size: 11.5px; padding: 0 8px; white-space: nowrap; }
+.botao-busca, .botao-agentes { height: 32px; width: calc(100% - 16px); margin: 4px 8px 0; padding: 0 10px; gap: 8px; border-radius: var(--raio); font: 500 13px/1 var(--font-family-body); }
+.botao-busca kbd { padding: 0; background: none; border: 0; font-size: 11.5px; } .lateral .botao-agentes:not(.aberto) { color: var(--color-text-secondary); } .lateral .botao-agentes { margin-bottom: 6px; } .lateral .botao-agentes:hover { color: var(--color-text-primary); }
+.abas-lateral { height: 34px; padding: 0 8px; gap: 0; border-color: var(--linha); } .abas-lateral button { font-size: 12.5px; }
+.item-projeto { flex-wrap: nowrap; height: 32px; padding: 0 10px; border-radius: var(--raio); margin-bottom: 1px; } .linha-projeto .item-projeto { padding-right: 10px; }
+.item-projeto .nome { font-weight: 500; } .item-projeto.ativo .nome { font-weight: 600; } .item-projeto.ativo { background: var(--color-accent-muted); } .item-projeto:hover:not(.ativo) { background: var(--color-background-muted); }
+.item-projeto .meta { width: auto; flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; } .item-projeto.aberto:not(.ativo) .nome::after { width: 5px; height: 5px; }
+.caixa-menu-projeto { top: 3px; right: 4px; } .menu-projeto { opacity: 0; background: var(--color-background-muted); } .linha-projeto:is(:hover, :focus-within) .item-projeto:not(:only-child) .meta { visibility: hidden; }
+.botao-novo-projeto { justify-content: flex-start; gap: 8px; height: 32px; margin: 6px 0 0; padding: 0 10px; border: 0; border-radius: var(--raio); }
+.renders { padding: 12px 12px 14px; border-color: var(--linha); } .linha-render .nome { font-weight: 500; } .trilho-render { height: 4px; } .render .meta { font-size: 11.5px; }
+
+.barra { height: 48px; padding: 0 12px; gap: 2px; background: var(--color-background-surface); border-bottom: 1px solid var(--linha); }
+.nome-espaco { font-size: 15px; margin-right: 10px; }
+.barra :is(.apps > button, .caixa-pasta > button, .lista-blocos > button), .barra > :is(button, select.modelos) { display: inline-flex; align-items: center; height: 32px; padding: 0 10px; gap: 7px; box-sizing: border-box; background-color: transparent; border: 1px solid transparent; border-radius: var(--raio); color: var(--color-text-secondary); font: 500 13px/1 var(--font-family-body); cursor: pointer; }
+.barra :is(.apps > button, .caixa-pasta > button, .lista-blocos > button):hover, .barra > :is(button, select.modelos):hover:not(:disabled) { background-color: var(--color-background-muted); border-color: transparent; color: var(--color-text-primary); }
+.barra :is(.apps > button, .caixa-pasta > button, .lista-blocos > button, .lado-a-lado).aberto { background-color: var(--color-accent-muted); border-color: transparent; color: var(--color-text-primary); }
+.barra > select.modelos { padding-right: 26px; } .barra > select.modelos option { background: #3a0f23; color: #fdf1f5; }
+.barra > button.primario, .barra > button.primario:hover:not(:disabled) { padding: 0 12px; background: #fdf1f5; border-color: #fdf1f5; color: #4a1027; font-weight: 600; filter: none; } .barra > button.primario:hover:not(:disabled) { background: #fff; }
+.barra > button.discreto { padding: 0 9px; }
+.caixa-pasta { position: relative; margin-right: 6px; } .caixa-pasta > button { padding: 0 9px; }
+.barra .caixa-pasta input.pasta { display: block; position: absolute; top: calc(100% + 8px); left: 0; z-index: 50; width: 380px; max-width: none; height: 36px; background: var(--color-background-popover); color: var(--color-text-primary); border: 1px solid var(--color-border-emphasized); border-radius: var(--raio); }
+.barra input.pedido { border-color: var(--color-border-emphasized); border-radius: var(--raio); } .menu-apps { background: var(--color-background-popover); }
+.barra .menu-apps .app { height: auto; background: none; border-color: transparent; color: var(--color-text-secondary); } .barra .menu-apps .app:hover { border-color: transparent; color: var(--color-text-primary); } .menu-apps .icone-app { display: flex; height: 22px; align-items: center; }
+
+.area { background: var(--color-background-body); }
+.bloco { border: 1px solid var(--linha); border-radius: 10px; } .bloco:is(.esperando-vez, .esperando-permissao), .bloco.midia.espera { border: 1px solid var(--espera); } .bloco.esperando-permissao { border-color: #ee5a83; }
+.cabecalho { height: 38px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--linha); font-size: 12px; } .cabecalho strong { font-size: 13px; letter-spacing: 0; } .ponto { width: 7px; height: 7px; }
+.cabecalho :is(.link, .arquivos) { height: 26px; padding: 0 7px; gap: 5px; border-color: transparent; border-radius: 6px; } .cabecalho .link.so-icone { padding: 0 6px; } .cabecalho .link.gravar { border-color: var(--color-border-success); }
+.cabecalho .fechar, .cabecalho .botoes-bloco button { width: 26px; height: 26px; border-radius: 6px; }
+.cabecalho .botoes-bloco:not(:focus-within) button:not(.preso, [aria-pressed="true"]) { width: 0; overflow: hidden; } .bloco:hover .cabecalho .botoes-bloco button, .bloco.selecionado .cabecalho .botoes-bloco button { width: 26px !important; }
+.cabecalho .sub .icone { vertical-align: -2px; }
+.react-flow__handle { opacity: 0; } .bloco:hover .react-flow__handle, .react-flow__handle:hover { opacity: 1; }
+.react-flow__edge.animated path { animation: none; }
+.react-flow__controls { border-radius: var(--raio); overflow: hidden; box-shadow: none; border: 1px solid var(--linha); } .react-flow__controls-button { width: 30px; height: 30px; border: 0; } .react-flow__controls-button svg { max-width: 11px; }
+.aba { height: 24px; box-sizing: border-box; } .aba.ativa { background: var(--color-background-muted); border-color: transparent; } .nova-aba, .barra-nav button { display: inline-flex; align-items: center; justify-content: center; } .aba .fechar-aba { display: inline-flex; padding: 2px; }
+.barra-nav button.entrar { border-color: var(--color-border); }
+
+.falas { padding: 14px 14px 12px; } .fala { font-size: 14px; line-height: 1.55; } .fala.eu .texto-fala { background: #33202b; border-radius: 10px; padding: 7px 12px; } .passos, .marco, .trabalhando { font-size: 12px; } .fala .via { font-size: 12px; }
+.falas > .vazio-chat { margin: auto; text-align: center; }
+.escrever { padding: 10px; border-top: 1px solid var(--linha); } .escrever textarea { min-height: 36px; padding: 7px 11px; border-radius: var(--raio); font-size: 14px; }
+:is(.escrever, .botoes-pedido, .acoes-midia, .comentar) button { height: 36px; border-radius: var(--raio); font-size: 13px; } .acoes-midia button.icone { width: auto; height: 36px; display: inline-flex; align-items: center; }
+:is(.escrever, .acoes-midia) button.principal:disabled { background: var(--color-background-muted); border-color: transparent; color: var(--color-text-secondary); opacity: 1; }
+.tocar { display: flex; align-items: center; justify-content: center; } .miniatura span .icone { vertical-align: -1px; }
+.bloco-olho .cabeca-olho .olho { width: 124px; height: 124px; } .cabeca-olho strong { font-size: 14px; } .cabeca-olho small { font-size: 12px; } .fila button { font-size: 13px; border-radius: var(--raio); }
+.corpo-nota h1 { font-size: 17px; } .corpo-nota h2 { font-size: 14px; } .corpo-nota h3 { font-size: 13px; } .corpo-nota .wikilink { color: #e79ab0; } .corpo-nota .vazio, .corpo-git .vazio, .evento.vazio { font-style: normal; }
+.codigo-git, .tipo-paleta, .tipo-paleta.bloco { text-transform: none; }
+.mapa-agentes header { height: 48px; } .mapa-agentes h2 { font-size: 15px; } .area-agentes { border: 1px solid var(--linha); border-radius: 10px; } .area-agentes h3 { font-size: 13px; } .mapa-agentes select { height: 32px; border-radius: var(--raio); }
+.agente-mapa, .abrir-agente { border-radius: 6px; } .agente-mapa.ativo { background: #33202b; }
+
+.falar { padding: 9px 12px; background: var(--color-background-surface); border-top: 1px solid var(--linha); } .linha-falar { padding: 4px; border-radius: 10px; border-color: var(--color-border); } .linha-falar textarea { font-size: 14px; min-height: 32px; padding: 6px 8px; }
+.linha-falar button { height: 32px; border-radius: 7px; } .linha-falar .principal, .linha-falar .principal:hover:not(:disabled) { background: #fdf1f5; color: #4a1027; } .linha-falar .principal:disabled { background: var(--color-background-muted); color: var(--color-text-secondary); opacity: 1; }

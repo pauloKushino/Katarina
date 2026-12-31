@@ -4,6 +4,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 
 import { api } from './base.js';
+import { Icone } from './icones.jsx';
 const NA_TELA = 80;
 const EXTENSAO_IMAGEM = /\.(png|jpe?g|webp|gif)$/i;
 const nomeDe = (p) => p.split(/[\\/]/).pop();
@@ -16,7 +17,7 @@ function Miniatura({ caminho, aoMostrar }) {
   return (
     <button className={`miniatura ${imagem ? 'imagem' : ''}`} onClick={() => aoMostrar(caminho)} title={`Ver no canvas: ${caminho}`}>
       {info && <img src={info.url} alt="" loading="lazy" />}
-      <span>{imagem ? '' : '▶ '}{nomeDe(caminho)}</span>
+      <span>{!imagem && <Icone nome="tocar" tamanho={11} />} {nomeDe(caminho)}</span>
     </button>
   );
 }

@@ -4,6 +4,7 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Handle, Position, NodeResizer, useReactFlow } from '@xyflow/react';
 import { api, novoId, AcoesContexto } from './base.js';
 import { BotoesBloco } from './navegar.jsx';
+import { Icone } from './icones.jsx';
 
 const relogio = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -141,7 +142,7 @@ export function BlocoMidia({ id, data, selected }) {
         )}
         <span className={`sub direita estado-midia ${versao.estado}`}>{ROTULO[versao.estado]}</span>
         <BotoesBloco id={id} preso={data.preso} />
-        <button className="fechar nodrag" title="Tirar do canvas (o arquivo continua na pasta)" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
+        <button className="fechar nodrag" title="Tirar do canvas (o arquivo continua na pasta)" onClick={() => deleteElements({ nodes: [{ id }] })}><Icone nome="fechar" /></button>
       </div>
       <div className={`palco nodrag nopan ${comparando ? 'dois' : ''}`} tabIndex={0}>
         {info === null && <p className="vazio-chat">O arquivo não está mais neste lugar.</p>}
@@ -157,7 +158,7 @@ export function BlocoMidia({ id, data, selected }) {
                 onError={() => setErro('Este arquivo não toca aqui. Abra a pasta e veja no seu programa.')}
               />
               {comparando && <span>v{versao.v}</span>}
-              {!tocando && !comentando && <button className="tocar" aria-label="Tocar" onClick={tocar}>▶</button>}
+              {!tocando && !comentando && <button className="tocar" aria-label="Tocar" onClick={tocar}><Icone nome="tocar" tamanho={26} /></button>}
             </div>
           ))}
         {comentando && (
@@ -172,7 +173,7 @@ export function BlocoMidia({ id, data, selected }) {
           {versao.notas.map((n, i) => (
             <div key={i}>
               <button onClick={() => n.t != null && irPara(n.t)}>{n.t != null && <b>{relogio(n.t)}</b>} {n.texto}</button>
-              {!n.enviada && <button className="tirar" aria-label="Tirar o comentário" onClick={() => mudarVersao({ notas: versao.notas.filter((_, k) => k !== i) })}>×</button>}
+              {!n.enviada && <button className="tirar" aria-label="Tirar o comentário" onClick={() => mudarVersao({ notas: versao.notas.filter((_, k) => k !== i) })}><Icone nome="fechar" tamanho={12} /></button>}
             </div>
           ))}
         </div>
@@ -186,7 +187,7 @@ export function BlocoMidia({ id, data, selected }) {
       {erro && <p className="erro-chat">{erro}</p>}
       <div className="acoes-midia nodrag">
         {temTempo && <span className="tempo-midia">{relogio(tempo)} / {relogio(duracao)}</span>}
-        <button className="icone" title="Mostrar na pasta" aria-label="Mostrar na pasta" onClick={() => api.midiaPasta(versao.caminho)}>↗</button>
+        <button className="icone" title="Mostrar na pasta" aria-label="Mostrar na pasta" onClick={() => api.midiaPasta(versao.caminho)}><Icone nome="pasta" /></button>
         {anterior && data.tipo !== 'audio' && <button aria-pressed={comparando} onClick={() => updateNodeData(id, { comparar: !comparando })}>{comparando ? 'Só esta' : `Comparar v${anterior.v}`}</button>}
         <button onClick={comentar}>Comentar</button>
         {novas.length > 0

@@ -48,7 +48,7 @@ module.exports = async function suite(fase, c) {
     const h1 = await js(`${visivel}.querySelector('.corpo-nota h1')?.textContent`);
     checar('nota renderizada', h1 === 'GarimpaTech', h1);
     const branch = await js(`${visivel}.querySelector('.bloco.git .cabecalho .sub')?.textContent || ''`);
-    checar('bloco Git mostra a branch do projeto', branch.includes('⎇'), branch);
+    checar('bloco Git mostra a branch do projeto', branch.length > 0, branch);
 
     // Git num repositório temporário: arquivo alterado e arquivo novo, com diff
     const repo = path.join(require('os').tmpdir(), `kc-teste-repo-${Date.now()}`);
@@ -129,7 +129,7 @@ module.exports = async function suite(fase, c) {
 
     // + Sessão e fechar
     const n1 = terminais.size;
-    await js(`[...${visivel}.querySelectorAll('.barra button')].find((b) => b.textContent.includes('+ Sessão')).click()`);
+    await js(`[...${visivel}.querySelectorAll('.barra button')].find((b) => b.textContent.includes('Nova conversa')).click()`);
     await esperar(1500);
     checar('+ Sessão abre um terminal no espaço visível', terminais.size === n1 + 1 && (await terminaisVisiveis()).length === antes + 2, `${n1} -> ${terminais.size}`);
     // Fecha a sessão aberta pelo "+ Sessão" (título = nome da pasta), não a da tarefa.
@@ -303,7 +303,7 @@ module.exports = async function suite(fase, c) {
 
     // + Nota (Inbox) e nota editável com proteção contra conflito
     const titulo = `zz teste canvas ${Date.now()}`;
-    await js(`[...${visivel}.querySelectorAll('.barra button')].find((b) => b.textContent === '+ Nota').click()`);
+    await js(`[...${visivel}.querySelectorAll('.barra button')].find((b) => b.textContent === 'Nota').click()`);
     await esperar(300);
     await digitar('.barra input.pedido', titulo);
     await enter('.barra input.pedido');
@@ -472,7 +472,7 @@ module.exports = async function suite(fase, c) {
       await esperar(2500); // o vigia do vault recarrega a lista de projetos
       checar('projeto com servico: aparece', await abrirProjeto('zz-teste-servico'));
       await esperar(2500);
-      checar('botão Iniciar no cabeçalho do espaço', (await js(`(${servico})?.querySelector('.botao-servico')?.textContent || ''`)) === '▶ Iniciar kc-teste-servico');
+      checar('botão Iniciar no cabeçalho do espaço', (await js(`(${servico})?.querySelector('.botao-servico')?.textContent || ''`)) === 'Iniciar kc-teste-servico');
       checar('estado parado (container ainda não existe)', await esperarEstado('parado', 15), await js(`(${servico})?.textContent`));
 
       {
@@ -489,7 +489,7 @@ module.exports = async function suite(fase, c) {
       const env = dk('inspect', '-f', '{{range .Config.Env}}{{println .}}{{end}}', C);
       checar('WEBHOOK_URL vem do frontmatter; {campo} vazio tira a variável', env.includes('WEBHOOK_URL=https://kc-teste.example/') && !env.includes('KC_SEM_CAMPO'));
       checar('volume e porta do teste', dk('inspect', '-f', '{{range .Mounts}}{{.Name}}{{end}} {{json .HostConfig.PortBindings}}', C).startsWith('kc-teste-n8n-data {"5678/tcp":[{"HostIp":"","HostPort":"5679"}]}'));
-      checar('botão vira Parar', (await js(`(${servico}).querySelector('.botao-servico').textContent`)) === '■ Parar kc-teste-servico');
+      checar('botão vira Parar', (await js(`(${servico}).querySelector('.botao-servico').textContent`)) === 'Parar kc-teste-servico');
       // Túnel (auxiliar) sobe junto e o canvas anota o processo que abriu
       const processos = () => { try { return JSON.parse(fs.readFileSync(path.join(require('electron').app.getPath('userData'), 'servicos-processos.json'), 'utf8')); } catch { return {}; } };
       const tunelNoAr = () => fetch('http://127.0.0.1:4049/api/tunnels', { signal: AbortSignal.timeout(1500) }).then((r) => r.text()).then((t) => t.includes('kc-teste-tunel.example')).catch(() => false);
@@ -1161,11 +1161,11 @@ module.exports = async function suite(fase, c) {
       ['aba Projetos', () => abaLateral('Projetos')],
       ['Apps aberto', () => clicar('.barra .apps > button', 'Apps')],
       ['Apps fechado', () => clicar('.barra .apps > button', 'Apps')],
-      ['+ Nota (campo do pedido)', () => clicar(`.barra button`, '+ Nota')],
+      ['+ Nota (campo do pedido)', () => clicar(`.barra button`, 'Nota')],
       ['pedido fechado', () => tecla('.barra input.pedido', 'Escape')],
       ['Modelos (campo do pedido)', modelo],
       ['modelo fechado', () => tecla('.barra input.pedido', 'Escape')],
-      ['+ Sessão', () => clicar('.barra button', '+ Sessão')],
+      ['+ Sessão', () => clicar('.barra button', 'Nova conversa')],
       ['busca aberta', () => clicar('.botao-busca', 'Buscar')],
       ['busca fechada', () => tecla('.paleta input', 'Escape')],
       ['projeto Geral', () => abrirProjeto('Geral')],
@@ -1391,7 +1391,7 @@ module.exports = async function suite(fase, c) {
     const s1 = await layoutSalvo('tnav1');
     checar('o layout salvo guarda o lugar de antes', [s1.x, s1.y, s1.width, s1.height].join() === antes.tnav1, JSON.stringify(s1).slice(0, 120));
     await print('navegar-lado');
-    await clicar('.barra button', '+ Sessão');
+    await clicar('.barra button', 'Nova conversa');
     await esperar(1500);
     checar('sessão nova entra na fila', (await js(`${visivel}.querySelectorAll('.na-pilha').length`)) === 4);
     const nova = await js(`[...${visivel}.querySelectorAll('.na-pilha')].map((e) => e.dataset.id).find((i) => !i.startsWith('tnav'))`);

@@ -1,6 +1,7 @@
 // Barras de progresso dos vídeos em render, no pé da barra lateral (aparecem em qualquer projeto).
 import React, { useEffect, useState } from 'react';
 import { api } from './blocos.jsx';
+import { Icone } from './icones.jsx';
 
 function duracao(ms) {
   const s = Math.round(ms / 1000);
@@ -48,7 +49,7 @@ export function Renders({ projetos, aoAbrir }) {
             <div className="linha-render">
               <button className="nome" disabled={!dono} onClick={() => aoAbrir(dono)} title={dono ? `Abrir ${dono.nome}` : r.alvo}>{r.nome}</button>
               <span className="pct">{pct}%</span>
-              {['pronto', 'erro', 'parado'].includes(r.estado) && <button className="tirar-render" aria-label="Tirar da lista" title="Tirar da lista (não apaga nada)" onClick={() => api.rendersRemover(r.id)}>×</button>}
+              {['pronto', 'erro', 'parado'].includes(r.estado) && <button className="tirar-render" aria-label="Tirar da lista" title="Tirar da lista (não apaga nada)" onClick={() => api.rendersRemover(r.id)}><Icone nome="fechar" tamanho={12} /></button>}
             </div>
             <div className="trilho-render" role="progressbar" aria-label={r.nome} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><span style={{ width: `${pct}%` }} /></div>
             <div className="meta">{r.feitos} de {r.total} quadros · {situacao(r)}</div>

@@ -3,6 +3,8 @@ import { createContext } from 'react';
 
 export const api = window.canvas;
 let contador = 0;
+// Prioridade do Obsidian Tasks (emoji na nota) em palavra.
+export const PRIORIDADE = { '🔺': 'urgente', '⏫': 'prioridade alta', '🔼': 'prioridade média', '🔽': 'prioridade baixa', '⏬': 'sem pressa' };
 export const novoId = (prefixo = 't') => `${prefixo}${Date.now().toString(36)}${contador++}`;
 
 // Blocos de cada espaço montado (id -> { nome, blocos }), para a lista e o Ctrl+K. Fora do React de propósito: só é lido

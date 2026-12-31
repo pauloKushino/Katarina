@@ -83,6 +83,11 @@ function nosNovos(info) {
 
 // Serviço do projeto ("servico:" no frontmatter da nota, definido em servicos.json): ▶ Iniciar / ■ Parar e a
 // bolinha de estado. Confere ao abrir o espaço e a cada 15 s enquanto ele está na tela.
+// Os ícones que vieram de fábrica no apps.json viram os de traço; o que o usuário escolheu fica.
+const DE_FABRICA = new Set(['🌐', '✦', '❯', '▣', '📝', '⎇', '◆']);
+const ICONE_APP = { navegador: 'navegador', site: 'navegador', sessao: 'conversa', terminal: 'terminal', nota: 'nota', git: 'git', programa: 'fora' };
+const iconeDoApp = (a) => (a.icone && !DE_FABRICA.has(a.icone) ? a.icone : <Icone nome={ICONE_APP[a.tipo] || 'apps'} tamanho={20} />);
+
 const ROTULO_SERVICO = {
   verificando: 'verificando…', parado: 'parado', subindo: 'subindo…', rodando: 'rodando', parando: 'parando…', erro: 'erro', 'sem docker': 'Docker fora do ar',
 };
@@ -107,8 +112,8 @@ function BotaoServico({ id, nome, ativo }) {
   return (
     <span className={`servico ${estado.replace(' ', '-')}`} title={detalhe || ''}>
       <span className="bolinha" />
-      <button className="botao-servico" disabled={ocupado} onClick={alternar}>{rodando ? `■ Parar ${nome}` : `▶ Iniciar ${nome}`}</button>
-      {rodando && <button className="abrir-servico" title="Abrir no navegador do espaço" onClick={() => api.servicoAbrir(id)}>🌐</button>}
+      <button className="botao-servico" disabled={ocupado} onClick={alternar}><Icone nome={rodando ? 'parar' : 'tocar'} tamanho={11} />{rodando ? `Parar ${nome}` : `Iniciar ${nome}`}</button>
+      {rodando && <button className="abrir-servico" title="Abrir no navegador do espaço" onClick={() => api.servicoAbrir(id)}><Icone nome="navegador" /></button>}
       {rodando && (st.auxiliares || []).map((a) => (
         <button
           key={a.nome}
@@ -116,7 +121,7 @@ function BotaoServico({ id, nome, ativo }) {
           disabled={a.ativo}
           title={a.ativo ? `${a.nome} no ar${a.doCanvas ? ' (aberto pelo canvas: o Parar fecha)' : ' (aberto fora do canvas: o Parar não fecha)'}` : `${a.nome} fora do ar: clique para subir`}
           onClick={() => api.servicoAuxiliares(id)}
-        >{a.ativo ? '✓' : '✗'} {a.nome}</button>
+        ><Icone nome={a.ativo ? 'certo' : 'fechar'} tamanho={11} />{a.nome}</button>
       ))}
       <small className="estado-servico">{ROTULO_SERVICO[estado] || estado}{estado === 'erro' && detalhe ? `: ${detalhe}` : ''}</small>
     </span>
@@ -180,7 +185,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
     enviar: async (sessao, texto) => {
       const conversas = nosRef.current.filter((n) => n.type === 'terminal' && n.data.comando === 'claude' && !n.data.encerrado);
       const alvo = conversas.find((n) => n.id === sessao) || conversas[0];
-      return alvo ? api.conversaEnviar(alvo.id, texto) : { erro: 'Nenhuma conversa aberta neste projeto. Abra uma em + Sessão.' };
+      return alvo ? api.conversaEnviar(alvo.id, texto) : { erro: 'Nenhuma conversa aberta neste projeto. Abra uma em Nova conversa.' };
     },
     mostrar: (caminho, sessao) => porMidias([caminho], sessao),
     irNo: (no) => fazer.current({ tipo: 'focar', no }),
@@ -344,7 +349,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
         });
         if (!meu(idTerm)) return;
         setArestas((as) => (as.some((a) => a.id === `e:${idNo}`) ? as : [...as, {
-          id: `e:${idNo}`, source: idTerm, sourceHandle: 'direita', target: idNo, animated: true, className: 'ligacao rodando',
+          id: `e:${idNo}`, source: idTerm, sourceHandle: 'direita', target: idNo, className: 'ligacao rodando',
         }]));
       }),
       api.aoInfoAgente((idTerm, idAg, info2) => mudarDados(`ag:${idTerm}:${idAg}`, () => info2)),
@@ -353,7 +358,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
       api.aoStatusAgente((idTerm, idAg, status) => {
         const idNo = `ag:${idTerm}:${idAg}`;
         mudarDados(idNo, () => ({ status }));
-        setArestas((as) => as.map((a) => (a.target === idNo ? { ...a, animated: status === 'rodando', className: `ligacao ${status}` } : a)));
+        setArestas((as) => as.map((a) => (a.target === idNo ? { ...a, className: `ligacao ${status}` } : a)));
       }),
       // Quem usa o navegador ganha uma seta até ele, animada enquanto usa (some a animação após 8s parado).
       api.aoUsoNavegador((idTerm, idAg) => {
@@ -361,10 +366,10 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
         if (!meu(origem)) return;
         const idAresta = `nav:${origem}`;
         setArestas((as) => [...as.filter((a) => a.id !== idAresta),
-          { id: idAresta, source: origem, sourceHandle: 'direita', target: 'navegador', animated: true, className: 'ligacao navegando' }]);
+          { id: idAresta, source: origem, sourceHandle: 'direita', target: 'navegador', className: 'ligacao navegando' }]);
         clearTimeout(timersNavegador.current.get(idAresta));
         timersNavegador.current.set(idAresta, setTimeout(() => {
-          setArestas((as) => as.map((a) => (a.id === idAresta ? { ...a, animated: false, className: 'ligacao navegou' } : a)));
+          setArestas((as) => as.map((a) => (a.id === idAresta ? { ...a, className: 'ligacao navegou' } : a)));
         }, 8000));
       }),
     ];
@@ -412,6 +417,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
 
   // Apps: a lista vem do apps.json (lido a cada abertura do menu, para pegar o que foi adicionado).
   const [apps, setApps] = useState(null); // null = menu fechado
+  const [verPasta, setVerPasta] = useState(false);
   const menuApps = useRef(null);
   useEffect(() => {
     if (!apps) return;
@@ -556,34 +562,37 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
         <div className="barra">
           <span className="nome-espaco">{info.nome}</span>
           {info.servico && <BotaoServico id={id} nome={info.servico} ativo={ativo} />}
-          <input className="pasta" value={pasta} onChange={(e) => setPasta(e.target.value)} title="Pasta da nova sessão" />
-          <button className="primario" onClick={abrirSessao} title="Nova sessão (Ctrl+Shift+N)">+ Sessão</button>
+          <button className="primario" onClick={abrirSessao} title={`Nova conversa em ${pasta} (Ctrl+Shift+N)`}><Icone nome="mais" />Nova conversa</button>
+          <span className="caixa-pasta">
+            <button className={verPasta ? 'aberto' : ''} aria-expanded={verPasta} aria-label="Pasta da nova conversa" title={`Pasta da nova conversa: ${pasta}`} onClick={() => setVerPasta(!verPasta)}><Icone nome="pasta" /></button>
+            {verPasta && <input className="pasta" autoFocus value={pasta} aria-label="Pasta da nova conversa" onChange={(e) => setPasta(e.target.value)} onBlur={() => setVerPasta(false)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') setVerPasta(false); }} />}
+          </span>
           <div className="apps" ref={menuApps}>
-            <button className={apps ? 'aberto' : ''} onClick={async () => setApps(apps ? null : await api.appsLer())}>Apps ▾</button>
+            <button className={apps ? 'aberto' : ''} onClick={async () => setApps(apps ? null : await api.appsLer())}><Icone nome="apps" />Apps</button>
             {apps && (
               <div className="menu-apps">
                 {apps.map((a, i) => (
                   <button key={`${i}:${a.nome}`} className="app" title={a.url || a.comando || a.caminho || a.nome} onClick={() => usarApp(a, i)}>
-                    <span className="icone-app">{a.icone || '◆'}</span>
+                    <span className="icone-app">{iconeDoApp(a)}</span>
                     <span className="nome-app">{a.nome}</span>
                   </button>
                 ))}
                 <button className="app editar" title="Abre o apps.json para adicionar ou tirar apps" onClick={() => usarApp({ tipo: 'editar' })}>
-                  <span className="icone-app">⚙</span>
+                  <span className="icone-app"><Icone nome="ajustes" tamanho={20} /></span>
                   <span className="nome-app">Editar apps</span>
                 </button>
               </div>
             )}
           </div>
-          <button onClick={() => setPedindo({ tipo: 'nota', texto: '' })}>+ Nota</button>
-          <button title="Pôr vídeo, imagem ou áudio no canvas (ou arraste o arquivo para cá)" onClick={async () => porMidias(await api.midiaEscolher(info.pasta || pasta))}>+ Vídeo</button>
+          <button onClick={() => setPedindo({ tipo: 'nota', texto: '' })} title="Nota nova, no Inbox do vault"><Icone nome="nota" />Nota</button>
+          <button title="Pôr vídeo, imagem ou áudio no canvas (ou arraste o arquivo para cá)" onClick={async () => porMidias(await api.midiaEscolher(info.pasta || pasta))}><Icone nome="video" />Vídeo</button>
           <select
             className="modelos"
             value=""
             onChange={(e) => e.target.value && setPedindo({ tipo: e.target.value, texto: '' })}
             title="Modelos: um pedido pronto para começar um trabalho comum"
           >
-            <option value="">Modelos…</option>
+            <option value="">Modelos</option>
             {Object.entries(MODELOS).map(([k, m]) => <option key={k} value={k}>{m.rotulo}</option>)}
           </select>
           {pedindo && (
@@ -599,8 +608,8 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
           )}
           <ListaBlocos espaco={id} blocos={blocos} />
           <button className={`lado-a-lado ${pilha ? 'aberto' : ''}`} aria-pressed={Boolean(pilha)} disabled={!pilha && terminaisAbertos.length < 2} onClick={pilha ? desempilhar : empilhar} title={pilha ? 'Devolver cada conversa ao lugar dela (Ctrl+Shift+L)' : 'Pôr as conversas lado a lado (Ctrl+Shift+L). Com Ctrl+clique você escolhe quais.'}><Icone nome="lado" /><span className="rotulo">{pilha ? 'Desempilhar' : 'Lado a lado'}</span></button>
-          <button className="discreto" disabled={Boolean(pilha)} onClick={arrumarTudo} title="Volta tudo para o lugar, inclusive o que você moveu. O que está fixado fica.">Arrumar</button>
-          <button className="discreto" onClick={limparConcluidos} title="Tira do canvas os vídeos aprovados e os subagentes que terminaram">Limpar</button>
+          <button className="discreto" disabled={Boolean(pilha)} onClick={arrumarTudo} title="Volta tudo para o lugar, inclusive o que você moveu. O que está fixado fica."><Icone nome="arrumar" /><span className="so-leitor">Arrumar</span></button>
+          <button className="discreto" onClick={limparConcluidos} title="Tira do canvas os vídeos aprovados e os subagentes que terminaram"><Icone nome="limpar" /><span className="so-leitor">Limpar</span></button>
         </div>
         <div ref={area} className="area" onDragOver={(e) => { if (e.dataTransfer.types.includes(TIPO_ARRASTO_TAREFA) || e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={soltar}>
           <ReactFlow

@@ -17,17 +17,12 @@ import { api, LARGURA_TERM, ALTURA_TERM, formatarCusto, ModoContexto } from './b
 import { Espaco, TIPO_ARRASTO_TAREFA } from './espaco.jsx';
 import { Olho } from './olho.jsx';
 import { Renders } from './renders.jsx';
-import { blocosAbertos, pedirAoEspaco } from './base.js';
+import { blocosAbertos, pedirAoEspaco, PRIORIDADE } from './base.js';
+import { Icone } from './icones.jsx';
 import { Falar } from './falar.jsx';
 import { BotaoAgentes, MapaAgentes } from './agentes.jsx';
 
 const GERAL = { id: 'geral', nome: 'Geral', pasta: null, nota: null, tag: null };
-
-const Hamburguer = () => (
-  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-    <path d="M3 4.5h10M3 8h10M3 11.5h10" />
-  </svg>
-);
 
 const GRUPOS = [
   ['atrasadas', 'Atrasadas'],
@@ -79,8 +74,8 @@ function ItemTarefa({ t, aoConcluir }) {
     >
       <input type="checkbox" onChange={() => aoConcluir(t)} title="Marcar como feita no vault" />
       <div>
-        <div className="texto">{t.prioridade ? `${t.prioridade} ` : ''}{t.texto}</div>
-        <div className="meta">{t.vence ? `📅 ${t.vence} · ` : ''}{t.caminho.replace(/\.md$/, '')}</div>
+        <div className="texto">{t.texto}</div>
+        <div className="meta">{[t.vence && dataCurta(t.vence), PRIORIDADE[t.prioridade], t.caminho.replace(/\.md$/, '')].filter(Boolean).join(' · ')}</div>
       </div>
     </div>
   );
@@ -247,7 +242,7 @@ function PainelHistorico({ info, aoAcao }) {
               className="retomar-historico"
               title="Abrir um terminal que continua esta conversa"
               onClick={() => aoAcao('retomar', { sessionId: s.sessionId, pasta: s.diretorio, titulo: s.titulo.slice(0, 40) })}
-            >↻ Retomar</button>
+            ><Icone nome="recarregar" tamanho={12} /> Retomar</button>
           )}
         </div>
       ))}
@@ -322,7 +317,7 @@ function PainelCusto({ projetos, aoAbrir }) {
         {PERIODOS.map(([n, rotulo]) => (
           <button key={n} className={n === periodo ? 'ativo' : ''} aria-pressed={n === periodo} onClick={() => escolherPeriodo(n)}>{rotulo}</button>
         ))}
-        <button className="atualizar-custo" onClick={carregar} disabled={carregando} title="Somar de novo (lê só o que mudou)">{carregando ? '…' : '↻'}</button>
+        <button className="atualizar-custo" onClick={carregar} disabled={carregando} title="Somar de novo (lê só o que mudou)"><Icone nome="recarregar" tamanho={12} /></button>
       </div>
       <div className="totais-custo">
         <div title={detalheTokens(total)}>
@@ -390,7 +385,7 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
     carregarTarefas();
   };
 
-  // Menu (☰) de cada projeto: fecha ao clicar fora ou com Esc.
+  // Menu (⋯) de cada projeto: fecha ao clicar fora ou com Esc.
   const [menu, setMenu] = useState(null);
   useEffect(() => {
     if (!menu) return undefined;
@@ -405,15 +400,13 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
   const filtrar = (lista) => (soDoProjeto && infoAtivo?.nota ? lista.filter((t) => daTarefaDoProjeto(t, infoAtivo)) : lista);
   const itemProjeto = (p) => (
     <div key={p.id} className="linha-projeto">
-    <button className={`item-projeto ${p.id === ativo ? 'ativo' : ''} ${abertos.includes(p.id) ? 'aberto' : ''}`} onClick={() => aoAbrir(p)}>
+    <button className={`item-projeto ${p.id === ativo ? 'ativo' : ''} ${abertos.includes(p.id) ? 'aberto' : ''}`} title={p.pastaExiste === false ? `Pasta não encontrada: ${p.pasta}` : p.pasta || (p.id === 'geral' ? 'Pasta da Katarina' : 'Projeto só com nota, sem pasta')} onClick={() => aoAbrir(p)}>
       <span className="nome">{p.nome}</span>
       {custoPorEspaco[p.id] > 0 && <span className="custo-projeto" title="custo das sessões abertas neste projeto">{formatarCusto(custoPorEspaco[p.id])}</span>}
       {esperandoPorEspaco[p.id] > 0 && <span className="selo-espera" title="conversas e vídeos esperando você">{esperandoPorEspaco[p.id]}</span>}
       {p.servico && servicos[p.id] && <span className={`bolinha-servico ${servicos[p.id].replace(' ', '-')}`} title={`${p.servico}: ${servicos[p.id]}`} />}
       <span className={`meta ${p.pastaExiste === false ? 'erro' : ''}`}>
-        {p.id === 'geral' ? 'pasta da Katarina'
-          : p.pastaExiste === false ? `pasta não encontrada: ${p.pasta}`
-          : p.pasta ? `${p.pasta.split(/[\\/]/).pop()} · ${haQuanto(p.ultimaSessao) || 'sem sessão'}` : 'só a nota'}
+        {p.pastaExiste === false ? 'pasta sumiu' : p.pasta ? haQuanto(p.ultimaSessao).replace('há ', '') : ''}
       </span>
     </button>
     {p.id !== 'geral' && (
@@ -424,7 +417,7 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
           aria-haspopup="menu"
           aria-expanded={menu === p.id}
           onClick={() => setMenu(menu === p.id ? null : p.id)}
-        ><Hamburguer /></button>
+        ><Icone nome="opcoes" /></button>
         {menu === p.id && (
           <div className="opcoes-projeto" role="menu">
             {abertos.includes(p.id) && (
@@ -455,7 +448,7 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
         <span className="marca">Katarina</span>
         {totalEsperando > 0 && <span className="selo-espera grande" title="Conversas e vídeos esperando você (Ctrl+Shift+E vai até eles)">{totalEsperando} esperando</span>}
       </div>
-      <button className="botao-busca" onClick={aoBuscar}>⌕ Buscar <kbd>Ctrl+K</kbd></button>
+      <button className="botao-busca" onClick={aoBuscar}><Icone nome="busca" /> Buscar <kbd>Ctrl K</kbd></button>
       <BotaoAgentes aberto={mapa} aoClicar={aoMapa} />
       <div className="abas-lateral">
         <button className={aba === 'projetos' ? 'ativa' : ''} onClick={() => setAba('projetos')}>Projetos</button>
@@ -466,9 +459,9 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
       <div className="conteudo-lateral">
         {aba === 'projetos' && (
           <>
-            <button className="botao-novo-projeto" onClick={aoNovo}>+ Novo projeto</button>
             {itemProjeto(GERAL)}
             {projetos.map(itemProjeto)}
+            <button className="botao-novo-projeto" onClick={aoNovo}><Icone nome="mais" /> Novo projeto</button>
             {ocultos.length > 0 && (
               <details className="removidos">
                 <summary>Removidos do canvas ({ocultos.length})</summary>
