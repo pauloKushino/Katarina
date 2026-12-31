@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './base.js';
 import { Icone } from './icones.jsx';
+import { Anexos, comAnexos, useAnexos } from './anexos.jsx';
 
 const simples = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const colado = (s) => simples(s).replace(/[^a-z0-9]/g, '');
@@ -39,6 +40,7 @@ export function Falar({ projetos, aoEnviar }) {
   const [aviso, setAviso] = useState('');
   const [lista, setLista] = useState(false);
   const [marcado, setMarcado] = useState(0);
+  const anexos = useAnexos(); // fora do texto: o caminho de um print não pode decidir o projeto
   const campo = useRef(null);
   const caixa = useRef(null);
   const pedido = useRef(0);
@@ -82,16 +84,19 @@ export function Falar({ projetos, aoEnviar }) {
     setTexto(v);
   };
   const enviarPara = (p) => {
-    aoEnviar(p.id, texto.trim());
+    if (anexos.salvando) return;
+    aoEnviar(p.id, comAnexos(texto, anexos.caminhos), texto.trim() || 'Imagem');
+    anexos.limpar(anexos.caminhos);
     voltar();
     setTexto('');
     setEscolhido(null);
   };
   const enviar = async () => {
     const t = texto.trim();
-    if (!t || fase === 'pensando') return;
+    if ((!t && !anexos.caminhos.length) || anexos.salvando || fase === 'pensando') return;
     if (destino) { enviarPara(destino); return; }
     if (citados.length > 1) { setOpcoes(citados); setFase('duvida'); return; }
+    if (!t) { setOpcoes(projetos.slice(0, 5)); setFase('duvida'); return; } // só imagem: não há o que a IA leia
     const meu = ++pedido.current;
     setFase('pensando');
     const r = await api.destinoSugerir(t).catch((e) => ({ erro: e.message }));
@@ -113,7 +118,7 @@ export function Falar({ projetos, aoEnviar }) {
   };
 
   return (
-    <div className="falar" ref={caixa}>
+    <div className="falar" ref={caixa} onDrop={anexos.soltar} onDragOver={anexos.sobre}>
       {fase !== 'livre' && (
         <div className="resposta-falar" role="status">
           {fase === 'pensando' && 'Vendo de qual projeto é…'}
@@ -126,13 +131,14 @@ export function Falar({ projetos, aoEnviar }) {
           {menu.map((p, i) => <button key={p.id} role="option" aria-selected={i === marcado} className={i === marcado ? 'marcado' : ''} onMouseEnter={() => setMarcado(i)} onClick={() => escolher(p)}>{p.nome}</button>)}
         </div>
       )}
+      <Anexos anexos={anexos} />
       <div className="linha-falar">
         <button className={`destino ${destino ? 'definido' : ''}`} aria-haspopup="listbox" aria-expanded={lista} title="Projeto onde a conversa abre. Clique para trocar, ou escreva @projeto." onClick={() => { setLista(!lista); setMarcado(0); campo.current?.focus(); }}>
           <span>{destino ? destino.nome : 'Automático'}</span><Icone nome="abaixo" tamanho={12} />
         </button>
         {escolhido && <button className="limpar-destino" aria-label="Voltar ao automático" title="Voltar ao automático" onClick={() => escolher(null)}><Icone nome="fechar" tamanho={12} /></button>}
-        <textarea ref={campo} rows={1} value={texto} aria-label="Pedido para a Katarina" placeholder="Fale com a Katarina. Use @ para escolher o projeto" onChange={(e) => mudar(e.target.value)} onKeyDown={teclas} />
-        <button className="principal" disabled={!texto.trim() || fase === 'pensando'} onClick={enviar}>{destino ? 'Abrir conversa' : 'Enviar'}</button>
+        <textarea ref={campo} rows={1} value={texto} aria-label="Pedido para a Katarina" placeholder="Fale com a Katarina. Use @ para escolher o projeto" onChange={(e) => mudar(e.target.value)} onKeyDown={teclas} onPaste={anexos.colar} />
+        <button className="principal" disabled={(!texto.trim() && !anexos.caminhos.length) || anexos.salvando || fase === 'pensando'} onClick={enviar}>{destino ? 'Abrir conversa' : 'Enviar'}</button>
       </div>
     </div>
   );

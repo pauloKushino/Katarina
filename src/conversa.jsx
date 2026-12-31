@@ -5,6 +5,7 @@ import DOMPurify from 'dompurify';
 
 import { api } from './base.js';
 import { Icone } from './icones.jsx';
+import { Anexos, comAnexos, separarImagens, useAnexos } from './anexos.jsx';
 const NA_TELA = 80;
 const EXTENSAO_IMAGEM = /\.(png|jpe?g|webp|gif)$/i;
 const nomeDe = (p) => p.split(/[\\/]/).pop();
@@ -24,11 +25,13 @@ function Miniatura({ caminho, aoMostrar }) {
 
 const Fala = React.memo(function Fala({ item, aoMostrar }) {
   const html = useMemo(() => (item.tipo === 'kat' ? DOMPurify.sanitize(marked.parse(item.texto || '')) : ''), [item.texto]);
+  const { texto, imagens } = useMemo(() => (item.tipo === 'eu' ? separarImagens(item.texto) : { texto: item.texto, imagens: [] }), [item.texto]);
+  const midias = [...new Set([...(item.midias || []), ...imagens])];
   return (
     <div className={`fala ${item.tipo} ${item.pendente ? 'pendente' : ''}`}>
       {item.via === 'telegram' && <small className="via">pelo Telegram</small>}
-      {item.tipo === 'kat' ? <div className="texto-fala" dangerouslySetInnerHTML={{ __html: html }} /> : <div className="texto-fala">{item.texto}</div>}
-      {item.midias?.length > 0 && <div className="miniaturas">{item.midias.map((m) => <Miniatura key={m} caminho={m} aoMostrar={aoMostrar} />)}</div>}
+      {item.tipo === 'kat' ? <div className="texto-fala" dangerouslySetInnerHTML={{ __html: html }} /> : texto && <div className="texto-fala">{texto}</div>}
+      {midias.length > 0 && <div className="miniaturas">{midias.map((m) => <Miniatura key={m} caminho={m} aoMostrar={aoMostrar} />)}</div>}
     </div>
   );
 });
@@ -84,6 +87,7 @@ export function Conversa({ id, data, aoVerTerminal, aoMostrar, campo }) {
   const [erro, setErro] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [demorou, setDemorou] = useState(false);
+  const anexos = useAnexos();
   const lista = useRef(null);
   const noFim = useRef(true);
   const sessao = data.sessao;
@@ -136,33 +140,22 @@ export function Conversa({ id, data, aoVerTerminal, aoMostrar, campo }) {
   }, [itens, quantos, ocupada]);
 
   const enviar = async () => {
-    const t = texto.trim();
-    if (!t || enviando) return;
+    const enviados = anexos.caminhos;
+    const t = comAnexos(texto, enviados);
+    if (!t || enviando || anexos.salvando) return;
     setEnviando(true);
     const r = await api.conversaEnviar(id, t);
     setEnviando(false);
     if (r?.erro) { setErro(r.erro); return; }
     setErro('');
     setTexto('');
+    anexos.limpar(enviados);
     noFim.current = true;
     if (!t.startsWith('/')) setPendentes((p) => [...p, { id: `p${Date.now()}`, tipo: 'eu', texto: t, pendente: true }]);
   };
-  const anexar = (caminhos) => { const c = caminhos.filter(Boolean); if (c.length) setTexto((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}${c.map((x) => `"${x}"`).join(' ')} `); };
-  const colar = async (ev) => {
-    const imagens = [...ev.clipboardData.files].filter((f) => f.type.startsWith('image/'));
-    if (!imagens.length) return;
-    ev.preventDefault();
-    anexar(await Promise.all(imagens.map(async (f) => api.midiaColar(new Uint8Array(await f.arrayBuffer()), 'print.png'))));
-  };
-  const soltar = (ev) => {
-    if (!ev.dataTransfer.files.length) return;
-    ev.preventDefault();
-    ev.stopPropagation(); // senão o canvas também receberia o arquivo
-    anexar([...ev.dataTransfer.files].map((f) => api.caminhoDoArquivo(f)));
-  };
 
   return (
-    <div className="conversa nodrag nopan" onDrop={soltar} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}>
+    <div className="conversa nodrag nopan" onDrop={anexos.soltar} onDragOver={anexos.sobre}>
       <div className="falas nowheel" ref={lista} onScroll={(e) => { const el = e.currentTarget; noFim.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; }}>
         {escondidos > 0 && <button className="mais-falas" onClick={() => { noFim.current = false; setQuantos((q) => q + NA_TELA); }}>Mostrar anteriores ({escondidos})</button>}
         {!sessao && !data.encerrado && <p className="vazio-chat">{demorou ? 'Ela não abriu a conversa ainda. Pode haver algo para responder no terminal.' : 'Abrindo a conversa…'}</p>}
@@ -181,6 +174,7 @@ export function Conversa({ id, data, aoVerTerminal, aoMostrar, campo }) {
       {(erro || data.encerrado || demorou) && (
         <p className="erro-chat">{erro || (data.encerrado ? 'Esta conversa foi encerrada.' : '')} {!data.encerrado && <button onClick={aoVerTerminal}>Ver terminal</button>}</p>
       )}
+      <Anexos anexos={anexos} />
       <div className="escrever">
         <textarea
           ref={campo}
@@ -190,12 +184,12 @@ export function Conversa({ id, data, aoVerTerminal, aoMostrar, campo }) {
           placeholder="Fale com a Katarina"
           disabled={data.encerrado}
           onChange={(e) => { setTexto(e.target.value); setErro(''); }}
-          onPaste={colar}
+          onPaste={anexos.colar}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); enviar(); } }}
         />
-        {ocupada && !texto.trim()
+        {ocupada && !texto.trim() && !anexos.caminhos.length
           ? <button onClick={() => api.conversaParar(id)} title="Interromper o que ela está fazendo">Parar</button>
-          : <button className="principal" onClick={enviar} disabled={!texto.trim() || enviando}>Enviar</button>}
+          : <button className="principal" onClick={enviar} disabled={(!texto.trim() && !anexos.caminhos.length) || enviando || anexos.salvando}>Enviar</button>}
       </div>
     </div>
   );

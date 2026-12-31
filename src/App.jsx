@@ -726,7 +726,7 @@ function App() {
         })}
         {mapa && <MapaAgentes espacos={[GERAL, ...visiveis]} atual={ativo} aoFechar={() => setMapa(false)} aoIr={irPara} aoAbrir={(e, agente) => abrirConversa(e, { titulo: agente, agente })} />}
       </div>
-      <Falar projetos={todos} aoEnviar={(e, prompt) => abrirConversa(e, { titulo: prompt.replace(/\s+/g, ' ').slice(0, 40), prompt })} />
+      <Falar projetos={todos} aoEnviar={(e, prompt, titulo) => abrirConversa(e, { titulo: titulo.replace(/\s+/g, ' ').slice(0, 40), prompt })} />
       </main>
     </div>
     </ModoContexto.Provider>

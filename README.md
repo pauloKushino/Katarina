@@ -7,7 +7,7 @@ Faz parte da **Katarina**, uma assistente que roda no Claude Code e usa um vault
 ## O que tem
 
 - **Espaços por projeto**: a barra lateral lista os projetos do vault (`Projetos/`); cada um abre um canvas com o layout salvo. "+ Novo projeto" cria a nota do projeto (nome, pasta do código, tag); o menu ☰ de cada projeto fecha o projeto, abre a nota no Obsidian ou tira o projeto do canvas sem apagar a nota (volta por "Removidos").
-- **Conversa limpa**: cada sessão da Katarina é um chat, lido da transcrição do Claude Code. O terminal roda atrás ("Ver terminal"). Dá para colar print, arrastar arquivo, responder permissões e interromper.
+- **Conversa limpa**: cada sessão da Katarina é um chat, lido da transcrição do Claude Code. O terminal roda atrás ("Ver terminal"). Dá para colar print (também na caixa "Fale com a Katarina"), arrastar arquivo, responder permissões e interromper.
 - **Vídeos, imagens e áudios**: o que a Katarina cita, manda pelo Telegram ou mostra com `canvas_mostrar` aparece sozinho. Comentário no segundo exato (com o quadro), aprovação e comparação de versões (`ep10-v1.mp4`, `ep10-v2.mp4` dividem um bloco). A resposta vai para a sessão que fez o arquivo.
 - **O olho**: mostra se ela trabalha, espera você ou está livre, com a fila do que falta você ver.
 - **Arrumação automática**: os blocos entram no lugar sem se sobrepor; o que você move fica onde está ("Arrumar" devolve tudo, menos o que está fixado).

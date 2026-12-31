@@ -647,3 +647,11 @@ button.abrir-agente { cursor: pointer; } button.abrir-agente:hover { background:
 
 .falar { padding: 9px 12px; background: var(--color-background-surface); border-top: 1px solid var(--linha); } .linha-falar { padding: 4px; border-radius: 10px; border-color: var(--color-border); } .linha-falar textarea { font-size: 14px; min-height: 32px; padding: 6px 8px; }
 .linha-falar button { height: 32px; border-radius: 7px; } .linha-falar .principal, .linha-falar .principal:hover:not(:disabled) { background: #fdf1f5; color: #4a1027; } .linha-falar .principal:disabled { background: var(--color-background-muted); color: var(--color-text-secondary); opacity: 1; }
+
+/* Imagens coladas: miniaturas acima do campo (chat e caixa única) */
+.anexos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-height: 136px; overflow-y: auto; padding: 10px 10px 0; } .falar .anexos { max-width: 980px; margin: 0 auto; padding: 0 0 8px; }
+.anexos + .escrever { border-top: 0; } .anexos small { font-size: 12.5px; color: var(--color-text-secondary); } .anexos small.erro { color: var(--color-text-error); }
+.anexo { position: relative; display: flex; align-items: center; height: 56px; max-width: 180px; box-sizing: border-box; overflow: hidden; background: var(--color-background-muted); border: 1px solid var(--color-border); border-radius: var(--raio); }
+.anexo img { display: block; height: 100%; min-width: 56px; max-width: 178px; object-fit: cover; } .anexo span { padding: 0 32px 0 10px; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anexo button { position: absolute; top: 3px; right: 3px; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; background: #0e0b10; border: 1px solid var(--color-border); border-radius: 50%; color: #fdf1f5; cursor: pointer; }
+.fala .miniaturas:first-child { margin-top: 0; }

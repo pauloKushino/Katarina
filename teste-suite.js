@@ -1089,6 +1089,24 @@ module.exports = async function suite(fase, c) {
     linha({ type: 'user', message: { content: 'ola katarina' } });
     await esperar(2000);
     checar('e não repete quando a transcrição confirma', (await conversa()).split('ola katarina').length === 2);
+    // Imagem colada no chat: miniatura no campo, caminho para a sessão e miniatura na mensagem
+    escritos.length = 0;
+    const campoChat = `${visivel}.querySelector('.escrever textarea')`;
+    await js(`(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 180; const x = c.getContext('2d'); x.fillStyle = '#c2305a'; x.fillRect(0, 0, 320, 180); const b = await new Promise((ok) => c.toBlob(ok, 'image/png')); const dt = new DataTransfer(); dt.items.add(new File([b], 'image.png', { type: 'image/png' })); ${campoChat}.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
+    await esperar(900);
+    checar('colar imagem no chat mostra a miniatura, sem caminho no texto', (await js(`${visivel}.querySelectorAll('.conversa .anexo img').length`)) === 1 && (await js(`${campoChat}.value`)) === '');
+    await digitar('.escrever textarea', 'veja o print', 'HTMLTextAreaElement');
+    await print('v3-imagem-colada');
+    await js(`${campoChat}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+    await esperar(1500);
+    const enviado = escritos.join('');
+    checar('a sessão recebe o texto e o caminho da imagem', /^veja o print "[A-Z]:\\[^"]+\.png"\r$/i.test(enviado), JSON.stringify(enviado));
+    const imagemNaFala = () => js(`(() => { const f = [...${visivel}.querySelectorAll('.fala.eu')].filter((x) => x.textContent.includes('veja o print')); return f.length === 1 && f[0].querySelector('.texto-fala').textContent === 'veja o print' && f[0].querySelector('.miniatura img')?.naturalWidth === 320; })()`);
+    checar('a mensagem mostra a imagem, não o caminho', await imagemNaFala());
+    linha({ type: 'user', message: { content: enviado.trim() } });
+    await esperar(2000);
+    checar('e não repete quando a transcrição confirma a imagem', await imagemNaFala());
+    checar('o campo fica limpo depois do envio', (await js(`${visivel}.querySelectorAll('.conversa .anexo').length`)) === 0);
     kat({ type: 'tool_use', id: 'perg', name: 'AskUserQuestion', input: { questions: [{ question: 'Qual cor?', options: [{ label: 'Azul' }] }] } });
     await esperar(1800);
     checar('com pergunta aberta, o chat não escreve no menu', Boolean((await js(`window.canvas.conversaEnviar(${JSON.stringify(idT)}, 'x')`))?.erro));
@@ -1594,6 +1612,27 @@ module.exports = async function suite(fase, c) {
     await digitar('@garimpatech ');
     checar('@projeto digitado inteiro também vale', (await destino()) === 'GarimpaTech' && (await js(`${campo}.value`)) === '');
     await js(`document.querySelector('.limpar-destino').click()`);
+
+    // Colar imagem: miniatura, tirar, e o caminho vai no pedido sem decidir o projeto
+    const colarImagem = async () => { await js(`(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 180; const x = c.getContext('2d'); x.fillStyle = '#c2305a'; x.fillRect(0, 0, 320, 180); const b = await new Promise((ok) => c.toBlob(ok, 'image/png')); const dt = new DataTransfer(); dt.items.add(new File([b], 'image.png', { type: 'image/png' })); ${campo}.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`); await esperar(900); };
+    const anexosNaTela = () => js(`JSON.stringify([...document.querySelectorAll('.falar .anexo')].map((a) => a.querySelector('img')?.naturalWidth || 0))`);
+    const nImg = conversas();
+    await digitar('');
+    await colarImagem();
+    checar('colar imagem na caixa mostra a miniatura', (await anexosNaTela()) === '[320]' && (await js(`${campo}.value`)) === '', await anexosNaTela());
+    checar('o caminho da imagem não escolhe o projeto', (await destino()) === 'Automático', await destino());
+    await print('falar-imagem');
+    await enter();
+    checar('só imagem, sem destino: pergunta o projeto', (await resposta()).includes('De qual projeto é?') && conversas() === nImg, await resposta());
+    await js(`document.querySelector('.falar .anexo button').click()`);
+    await esperar(200);
+    checar('dá para tirar a imagem', (await anexosNaTela()) === '[]' && (await js(`document.querySelector('.linha-falar .principal').disabled`)));
+    await colarImagem();
+    await digitar('olha esse erro no n8n');
+    await enter(3500);
+    const comImagem = [...terminais.values()].map((t) => t.promptInicial || '').find((p) => p.startsWith('olha esse erro')) || '';
+    const arquivoColado = comImagem.match(/^olha esse erro no n8n "([^"]+\.png)"$/)?.[1];
+    checar('o pedido leva a imagem, gravada no disco', Boolean(arquivoColado) && fs.existsSync(arquivoColado) && (await anexosNaTela()) === '[]', comImagem);
 
     // IA: certa vira sugestão a confirmar; em dúvida, pergunta; se falhar, pergunta
     const pedidos = [];
