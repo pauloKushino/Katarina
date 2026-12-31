@@ -15,7 +15,7 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #0f11
 .topo-lateral { display: flex; align-items: center; gap: 8px; height: 52px; box-sizing: border-box; padding: 0 12px 0 16px; border-bottom: 1px solid var(--color-border); }
 .topo-lateral .marca { margin-right: auto; }
 .abas-lateral { display: flex; gap: 4px; height: 40px; box-sizing: border-box; padding: 0 10px; border-bottom: 1px solid var(--color-border); }
-.abas-lateral button { flex: 1; height: 100%; background: none; border: none; border-bottom: 2px solid transparent; color: var(--color-text-secondary); font: 500 13px/1 var(--font-family-body); cursor: pointer; transition: color .15s, border-color .15s; }
+.abas-lateral button { flex: 1; min-width: 0; padding: 0 2px; height: 100%; background: none; border: none; border-bottom: 2px solid transparent; color: var(--color-text-secondary); font: 500 13px/1 var(--font-family-body); cursor: pointer; transition: color .15s, border-color .15s; }
 .abas-lateral button:hover { color: var(--color-text-primary); }
 .abas-lateral button.ativa { color: var(--color-text-primary); border-bottom-color: var(--color-accent); }
 .conteudo-lateral { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px; overflow-wrap: anywhere; }
@@ -39,6 +39,41 @@ html, body, #raiz { margin: 0; height: 100%; overflow: hidden; background: #0f11
 .item-tarefa input { margin-top: 2px; }
 .item-tarefa .texto { font-size: 12px; line-height: 1.35; }
 .item-tarefa .meta { font-size: 10px; color: var(--color-text-secondary); margin-top: 2px; }
+
+/* Histórico do projeto */
+.item-historico { border-radius: 8px; margin-bottom: 4px; padding: 2px; transition: background .12s; }
+.item-historico:hover { background: var(--color-background-muted); }
+.abrir-historico { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; background: none; border: none; padding: 6px 8px 2px; color: var(--color-text-primary); font-family: var(--font-family-body); cursor: pointer; }
+.titulo-historico { font-size: 12px; font-weight: 600; line-height: 1.35; }
+.abrir-historico .meta { font-size: 10px; color: var(--color-text-secondary); }
+.resumo-historico { font-size: 11px; line-height: 1.4; color: var(--color-text-secondary); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.retomar-historico { margin: 2px 8px 6px; background: none; border: 1px solid var(--color-border); border-radius: 6px; padding: 2px 8px; font: 500 11px/1.4 var(--font-family-body); color: var(--color-text-secondary); cursor: pointer; }
+.retomar-historico:hover { color: var(--color-text-primary); border-color: var(--color-border-emphasized); }
+
+/* Custo */
+.painel-custo { display: flex; flex-direction: column; gap: 6px; }
+.periodos { display: flex; gap: 4px; padding: 2px 4px 4px; }
+.periodos button { flex: 1; height: 26px; background: var(--color-background-card); border: 1px solid var(--color-border); border-radius: 6px; font: 500 12px/1 var(--font-family-body); color: var(--color-text-secondary); cursor: pointer; }
+.periodos button.ativo { color: var(--color-text-primary); border-color: var(--color-accent); background: var(--color-accent-muted); }
+.periodos .atualizar-custo { flex: none; width: 30px; }
+.totais-custo { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; padding: 4px 4px 8px; }
+.totais-custo > div { display: flex; flex-direction: column; gap: 2px; }
+.totais-custo > div:last-child { text-align: right; }
+.valor-custo { font-size: 24px; font-weight: 700; line-height: 1.1; color: var(--color-text-primary); font-variant-numeric: tabular-nums; }
+.valor-custo.pequeno { font-size: 16px; }
+.totais-custo .meta { font-size: 11px; color: var(--color-text-secondary); }
+.barras-dia { display: flex; align-items: flex-end; gap: 2px; height: 72px; padding: 0 4px; border-bottom: 1px solid var(--color-border); }
+.coluna-dia { flex: 1; height: 100%; display: flex; align-items: flex-end; min-width: 0; cursor: default; }
+.coluna-dia:hover { background: var(--color-background-muted); }
+.barra-dia { width: 100%; background: var(--color-accent); border-radius: 3px 3px 0 0; }
+.eixo-dias { display: flex; justify-content: space-between; font-size: 10px; color: var(--color-text-secondary); padding: 0 4px 6px; font-variant-numeric: tabular-nums; }
+.linha-custo-projeto { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; width: 100%; text-align: left; background: none; border: none; border-radius: 6px; padding: 6px; color: var(--color-text-primary); font-family: var(--font-family-body); cursor: pointer; }
+.linha-custo-projeto:hover:not(:disabled) { background: var(--color-background-muted); }
+.linha-custo-projeto:disabled { cursor: default; color: var(--color-text-secondary); }
+.linha-custo-projeto .nome { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linha-custo-projeto .valor { font-size: 12px; font-variant-numeric: tabular-nums; }
+.linha-custo-projeto .trilho { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--color-background-muted); overflow: hidden; }
+.linha-custo-projeto .trilho span { display: block; height: 100%; border-radius: 3px; background: var(--color-accent); }
 
 /* Espaços de trabalho */
 .espacos { flex: 1; position: relative; min-width: 0; overflow: hidden; }

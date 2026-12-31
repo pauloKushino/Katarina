@@ -1241,6 +1241,98 @@ ipcMain.handle('tarefas:concluir', async (_e, caminho, numero, texto) => {
   }
 });
 
+// ---------- Histórico do projeto ----------
+// As conversas que a Katarina registra em Sessões/ (uma nota por sessão, com o resumo do Haiku), mais recentes primeiro.
+// Uma sessão é do projeto quando cita a pasta do código, uma nota do projeto ou o nome dele no título/resumo. A pasta
+// onde ela rodou só decide quando ela não cita projeto nenhum (quase tudo roda na pasta da Katarina).
+const normalizado = (s) => semAcento(String(s || '')).toLowerCase().replace(/\\/g, '/');
+const escaparRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function projetosCitados(s, projetos) {
+  const corpo = normalizado(s.texto);
+  const cabeca = normalizado(`${s.titulo} ${s.resumo || ''}`);
+  const porNome = projetos.filter((p) => new RegExp(`(^|[^a-z0-9])${escaparRegex(normalizado(p.nome))}($|[^a-z0-9])`).test(cabeca));
+  // "Katarina Canvas" no título não é também do projeto "Katarina".
+  const nomes = porNome.filter((p) => !porNome.some((o) => o !== p && normalizado(o.nome).includes(normalizado(p.nome))));
+  return projetos.filter((p) => nomes.includes(p)
+    || (p.pasta && corpo.includes(`${normalizado(path.resolve(p.pasta))}/`))
+    || p.notas.some((n) => corpo.includes(normalizado(n))));
+}
+
+function pastaDoProjeto(diretorio, projetos) {
+  if (!diretorio) return null;
+  const d = `${normalizado(diretorio)}/`;
+  return projetos.filter((p) => p.pasta && d.startsWith(`${normalizado(path.resolve(p.pasta))}/`))
+    .sort((a, b) => b.pasta.length - a.pasta.length)[0] || null;
+}
+
+ipcMain.handle('historico:listar', async (_e, espaco) => {
+  const { vault } = await katarina();
+  const projetos = await listarProjetos();
+  const sessoes = [];
+  for (const abs of vault.listarNotas('Sessões')) {
+    let texto;
+    try { texto = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n'); } catch { continue; }
+    if (vault.propriedade(texto, 'tipo') !== 'sessao') continue;
+    const caminho = vault.relativo(abs);
+    const resumo = vault.propriedade(texto, 'resumo');
+    const s = {
+      caminho,
+      titulo: (texto.match(/^# (.+)$/m)?.[1] || path.basename(caminho, '.md').replace(/^\d{4}-\d{2}-\d{2} \d{4} - /, '')).trim(),
+      resumo: resumo && resumo !== 'pendente' ? String(resumo) : null,
+      data: String(vault.propriedade(texto, 'data') || ''),
+      inicio: String(vault.propriedade(texto, 'inicio') || ''),
+      sessionId: vault.propriedade(texto, 'sessao') || null,
+      diretorio: vault.propriedade(texto, 'diretorio') || null,
+      texto,
+    };
+    if (espaco !== 'geral') {
+      const citados = projetosCitados(s, projetos);
+      const donos = citados.length ? citados : [pastaDoProjeto(s.diretorio, projetos)].filter(Boolean);
+      if (!donos.some((p) => p.id === espaco)) continue;
+    }
+    delete s.texto;
+    sessoes.push(s);
+  }
+  sessoes.sort((a, b) => `${b.data} ${b.inicio}`.localeCompare(`${a.data} ${a.inicio}`));
+  return sessoes.slice(0, 40);
+});
+
+// ---------- Custo e tokens ----------
+// custo.mjs lê as transcrições de todas as pastas num processo à parte (são centenas de MB) e devolve o total por dia
+// e por pasta. Aqui cada pasta vira o projeto dono dela (a pasta mais específica), ou fica com o próprio nome.
+// Pasta sem projeto: as do vault, as temporárias e a do usuário viram um grupo só, com nome legível.
+function nomeDaPasta(pasta) {
+  if (!pasta) return '(sem pasta)';
+  const p = `${normalizado(pasta)}/`;
+  if (VAULT && p.startsWith(`${normalizado(VAULT)}/`)) return 'Vault do Obsidian';
+  if (/\/appdata\/(local\/temp|local\/claude|roaming\/claude)\//.test(p)) return 'Pastas temporárias';
+  if (p === `${normalizado(os.homedir())}/`) return 'Pasta do usuário';
+  return path.basename(pasta);
+}
+
+let custoEmAndamento = null;
+ipcMain.handle('custo:resumo', () => {
+  custoEmAndamento ||= new Promise((ok) => {
+    execFile(process.env.KC_NODE || 'node', ['--no-warnings', path.join(__dirname, 'custo.mjs'), path.join(app.getPath('userData'), 'custo-cache.json')],
+      { windowsHide: true, timeout: 300000, maxBuffer: 32 * 1024 * 1024 },
+      async (erro, saida) => {
+        try {
+          const r = JSON.parse(saida);
+          const projetos = await listarProjetos();
+          const linhas = r.linhas.map((l) => {
+            const p = pastaDoProjeto(l.pasta, projetos);
+            return { ...l, projeto: p ? p.nome : nomeDaPasta(l.pasta), idProjeto: p?.id || null };
+          });
+          ok({ linhas, semPreco: r.semPreco });
+        } catch (e) {
+          ok({ erro: erro?.message || e.message });
+        }
+      });
+  }).finally(() => { custoEmAndamento = null; });
+  return custoEmAndamento;
+});
+
 // Texto da nota e a hora da última alteração (para o bloco saber se a nota mudou enquanto ela era editada).
 ipcMain.handle('nota:ler', async (_e, caminho) => {
   const { vault } = await katarina();
