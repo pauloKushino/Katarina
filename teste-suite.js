@@ -942,7 +942,7 @@ module.exports = async function suite(fase, c) {
     const linha = (o) => fs.appendFileSync(`${base}.jsonl`, `${JSON.stringify({ uuid: `u${n++}`, timestamp: new Date().toISOString(), ...o })}\n`);
     const kat = (...content) => linha({ type: 'assistant', message: { content } });
     linha({ type: 'user', message: { content: 'mensagem antiga' } });
-    kat({ type: 'text', text: 'Resposta **antiga**.' }, { type: 'tool_use', id: 'x', name: 'Bash', input: { description: 'Rodou um teste' } });
+    kat({ type: 'text', text: 'Resposta **antiga**.\n\n1. um\n2. dois\n\n- ponto' }, { type: 'tool_use', id: 'x', name: 'Bash', input: { description: 'Rodou um teste' } });
     const sessao = (status) => { t.sessao = { sessionId: path.basename(base), nome: 'teste', status, cwd: dir }; janela.webContents.send('sessao:status', idT, t.sessao); };
     t.simulada = true;
     t.pastaSessao = base;
@@ -952,6 +952,7 @@ module.exports = async function suite(fase, c) {
     const h = await conversa();
     checar('chat mostra o histórico', h.includes('mensagem antiga') && h.includes('Resposta antiga.') && h.includes('Rodou um teste'), h.slice(0, 120));
     checar('markdown vira negrito', await js(`${visivel}.querySelector('.fala.kat strong')?.textContent === 'antiga'`));
+    checar('listas mostram número e marcador', await js(`(() => { const f = ${visivel}.querySelector('.fala.kat'); return [getComputedStyle(f.querySelector('ol li')).listStyleType, getComputedStyle(f.querySelector('ul li')).listStyleType].join() === 'decimal,disc'; })()`));
     checar('terminal escondido, com largura de verdade', await js(`(() => { const e = ${visivel}.querySelector('.corpo-terminal'); return getComputedStyle(e).visibility === 'hidden' && e.offsetWidth >= 800; })()`));
     kat({ type: 'text', text: '<img src=x onerror="window.__xss=1"> ok' });
     linha({ type: 'user', isMeta: true, message: { content: '<channel source="plugin:telegram:telegram" chat_id="1">\noi do celular\n</channel>' } });

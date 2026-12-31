@@ -578,3 +578,8 @@ button.abrir-agente { cursor: pointer; } button.abrir-agente:hover { background:
 .menu-falar button { display: block; width: 100%; padding: 8px 10px; background: none; border: 0; border-radius: 8px; color: var(--color-text-primary); font: 500 13px/1.35 var(--font-family-body); text-align: left; cursor: pointer; }
 .menu-falar .marcado { background: var(--color-background-muted); }
 .app .linha-falar textarea:focus-visible { outline: none; } .linha-falar:has(textarea:focus-visible) { border-color: #ee7d9c; }
+
+/* O reset do tema apaga números e marcadores das listas */
+:is(.fala.kat, .corpo-nota) ul { list-style: disc; } :is(.fala.kat, .corpo-nota) ol { list-style: decimal; padding-left: 22px; }
+:is(.fala.kat, .corpo-nota) li::marker { color: var(--color-text-secondary); }
+:is(.fala.kat, .corpo-nota) li:has(> input[type="checkbox"]) { list-style: none; }
