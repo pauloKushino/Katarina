@@ -3,17 +3,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlowProvider } from '@xyflow/react';
-import '@astryxdesign/theme-matcha/fonts.css';
-import '@astryxdesign/theme-stone/fonts.css';
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/chakra-petch/500.css';
+import '@fontsource/chakra-petch/600.css';
 import '@astryxdesign/core/reset.css';
 import '@astryxdesign/core/astryx.css';
-import '@astryxdesign/theme-matcha/theme.css';
 import '@astryxdesign/theme-stone/theme.css';
 import { Theme } from '@astryxdesign/core/theme';
-import { matchaTheme } from '@astryxdesign/theme-matcha/built';
 import { stoneTheme } from '@astryxdesign/theme-stone/built';
 import { api, LARGURA_TERM, ALTURA_TERM, formatarCusto, ModoContexto } from './blocos.jsx';
 import { Espaco, TIPO_ARRASTO_TAREFA } from './espaco.jsx';
+import { Olho } from './olho.jsx';
+import { Renders } from './renders.jsx';
 
 const GERAL = { id: 'geral', nome: 'Geral', pasta: null, nota: null, tag: null };
 
@@ -22,31 +25,6 @@ const Hamburguer = () => (
     <path d="M3 4.5h10M3 8h10M3 11.5h10" />
   </svg>
 );
-
-// Tema: Matcha no modo claro e Stone no escuro. Por padrão segue o Windows.
-const MODOS = { sistema: 'Sistema', claro: 'Claro', escuro: 'Escuro' };
-const PROXIMO_MODO = { sistema: 'claro', claro: 'escuro', escuro: 'sistema' };
-const ICONE_MODO = { sistema: '◐', claro: '☀', escuro: '☾' };
-
-function useModo() {
-  const [preferencia, setPreferencia] = useState(() => {
-    try { return MODOS[localStorage.getItem('kc:modo')] ? localStorage.getItem('kc:modo') : 'sistema'; } catch { return 'sistema'; }
-  });
-  const escuroQuery = window.matchMedia('(prefers-color-scheme: dark)');
-  const [sistemaEscuro, setSistemaEscuro] = useState(escuroQuery.matches);
-  useEffect(() => {
-    const mudou = (e) => setSistemaEscuro(e.matches);
-    escuroQuery.addEventListener('change', mudou);
-    return () => escuroQuery.removeEventListener('change', mudou);
-  }, []);
-  const trocar = () => {
-    const proximo = PROXIMO_MODO[preferencia];
-    setPreferencia(proximo);
-    try { localStorage.setItem('kc:modo', proximo); } catch {}
-  };
-  const escuro = preferencia === 'escuro' || (preferencia === 'sistema' && sistemaEscuro);
-  return { preferencia, modo: escuro ? 'dark' : 'light', trocar };
-}
 
 const GRUPOS = [
   ['atrasadas', 'Atrasadas'],
@@ -224,13 +202,173 @@ function Paleta({ projetos, aoFechar, aoEscolher }) {
           {buscando && <p className="dica">buscando nas notas e conversas…</p>}
           {!buscando && q.length >= 2 && itens.length === 0 && <p className="dica">nada encontrado</p>}
         </div>
-        <div className="rodape-paleta">↑↓ escolher · Enter abrir · Esc fechar · Ctrl+1…9 projetos · Ctrl+Shift+N nova sessão · Ctrl+Shift+E sessão esperando</div>
+        <div className="rodape-paleta">↑↓ escolher · Enter abrir · Esc fechar · Ctrl+1…9 projetos · Ctrl+Shift+N nova sessão · Ctrl+Shift+E o que espera você</div>
       </div>
     </div>
   );
 }
 
-function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoPorEspaco, totalEsperando, custoPorEspaco, servicos, aoAbrir, aoFechar, aoBuscar, aoNovo, aoRemover, aoRestaurar, modo }) {
+// ---------- Histórico do projeto ----------
+// As últimas conversas do projeto aberto (notas de Sessões/, com o resumo). Clicar abre a nota no canvas;
+// "Retomar" abre um terminal que continua a conversa (--resume).
+
+function dataCurta(data, inicio) {
+  const [, m, d] = String(data).split('-');
+  return d ? `${d}/${m}${inicio ? ` ${inicio}` : ''}` : '';
+}
+
+function PainelHistorico({ info, aoAcao }) {
+  const [sessoes, setSessoes] = useState(null);
+  const carregar = () => api.historicoListar(info.id).then(setSessoes).catch(() => setSessoes([]));
+  useEffect(() => {
+    setSessoes(null);
+    carregar();
+    return api.aoVaultMudou((mudados) => { if (mudados.some((m) => /^Sessões[\\/]/.test(m))) carregar(); });
+  }, [info.id]);
+
+  if (!sessoes) return <p className="dica">carregando…</p>;
+  if (!sessoes.length) return <p className="dica">Nenhuma conversa registrada{info.id === 'geral' ? '' : ` de ${info.nome}`} ainda. As sessões entram aqui quando terminam.</p>;
+  return (
+    <>
+      <p className="dica">{info.id === 'geral' ? 'Todas as conversas' : `Conversas de ${info.nome}`}, da mais recente. Clique para ver o resumo.</p>
+      {sessoes.map((s) => (
+        <div key={s.caminho} className="item-historico">
+          <button className="abrir-historico" onClick={() => aoAcao('nota', { caminho: s.caminho })} title="Abrir a nota da sessão no canvas">
+            <span className="titulo-historico">{s.titulo}</span>
+            <span className="meta">{dataCurta(s.data, s.inicio)}</span>
+            {s.resumo && <span className="resumo-historico">{s.resumo}</span>}
+          </button>
+          {s.sessionId && (
+            <button
+              className="retomar-historico"
+              title="Abrir um terminal que continua esta conversa"
+              onClick={() => aoAcao('retomar', { sessionId: s.sessionId, pasta: s.diretorio, titulo: s.titulo.slice(0, 40) })}
+            >↻ Retomar</button>
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+
+// ---------- Custo ----------
+// Preço de API equivalente das conversas do Claude Code no PC (todas as pastas), por dia e por projeto.
+
+const PERIODOS = [[7, '7 dias'], [30, '30 dias'], [90, '90 dias']];
+const tokensDe = (t) => t.entrada + t.saida + t.cacheLeitura + t.cacheEscrita;
+const milhoes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} bi` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} mi` : n >= 1000 ? `${Math.round(n / 1000)} mil` : String(n));
+const dinheiro = (v) => `$${v.toFixed(2)}`;
+
+function diasAte(n) {
+  const dias = [];
+  const d = new Date();
+  for (let i = n - 1; i >= 0; i--) {
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i);
+    dias.push(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`);
+  }
+  return dias;
+}
+
+function somar(linhas) {
+  return linhas.reduce((t, l) => ({
+    custo: t.custo + l.custo, entrada: t.entrada + l.entrada, saida: t.saida + l.saida,
+    cacheLeitura: t.cacheLeitura + l.cacheLeitura, cacheEscrita: t.cacheEscrita + l.cacheEscrita,
+  }), { custo: 0, entrada: 0, saida: 0, cacheLeitura: 0, cacheEscrita: 0 });
+}
+
+const detalheTokens = (t) => `${milhoes(tokensDe(t))} tokens: ${milhoes(t.entrada)} de entrada, ${milhoes(t.saida)} de saída, ${milhoes(t.cacheLeitura)} lidos do cache, ${milhoes(t.cacheEscrita)} gravados no cache`;
+
+function PainelCusto({ projetos, aoAbrir }) {
+  const [dados, setDados] = useState(null);
+  const [carregando, setCarregando] = useState(false);
+  const [periodo, setPeriodo] = useState(() => {
+    try { return Number(localStorage.getItem('kc:custo-periodo')) || 30; } catch { return 30; }
+  });
+  const carregar = () => {
+    setCarregando(true);
+    api.custoResumo().then((r) => { setDados(r); setCarregando(false); });
+  };
+  useEffect(carregar, []);
+  const escolherPeriodo = (n) => {
+    setPeriodo(n);
+    try { localStorage.setItem('kc:custo-periodo', String(n)); } catch {}
+  };
+
+  if (!dados) return <p className="dica">{carregando ? 'somando as conversas… (a primeira vez lê todas as transcrições e leva alguns segundos)' : ''}</p>;
+  if (dados.erro) return <><p className="erro">Não deu para calcular: {dados.erro}</p><button className="botao-novo-projeto" onClick={carregar}>Tentar de novo</button></>;
+
+  const dias = diasAte(periodo);
+  const noPeriodo = dados.linhas.filter((l) => l.dia >= dias[0]);
+  const total = somar(noPeriodo);
+  const hoje = somar(noPeriodo.filter((l) => l.dia === dias[dias.length - 1]));
+  const porDia = dias.map((dia) => ({ dia, ...somar(noPeriodo.filter((l) => l.dia === dia)) }));
+  const maiorDia = Math.max(...porDia.map((d) => d.custo), 0.01);
+  const grupos = new Map();
+  for (const l of noPeriodo) {
+    const chave = l.idProjeto || `pasta:${l.projeto}`;
+    if (!grupos.has(chave)) grupos.set(chave, { chave, nome: l.projeto, id: l.idProjeto, linhas: [] });
+    grupos.get(chave).linhas.push(l);
+  }
+  const porProjeto = [...grupos.values()].map((g) => ({ ...g, ...somar(g.linhas) })).filter((g) => g.custo >= 0.005).sort((a, b) => b.custo - a.custo);
+  const maiorProjeto = porProjeto[0]?.custo || 1;
+
+  return (
+    <div className="painel-custo">
+      <div className="periodos" role="group" aria-label="Período">
+        {PERIODOS.map(([n, rotulo]) => (
+          <button key={n} className={n === periodo ? 'ativo' : ''} aria-pressed={n === periodo} onClick={() => escolherPeriodo(n)}>{rotulo}</button>
+        ))}
+        <button className="atualizar-custo" onClick={carregar} disabled={carregando} title="Somar de novo (lê só o que mudou)">{carregando ? '…' : '↻'}</button>
+      </div>
+      <div className="totais-custo">
+        <div title={detalheTokens(total)}>
+          <span className="valor-custo">{dinheiro(total.custo)}</span>
+          <span className="meta">{milhoes(tokensDe(total))} tokens em {periodo} dias</span>
+        </div>
+        <div title={detalheTokens(hoje)}>
+          <span className="valor-custo pequeno">{dinheiro(hoje.custo)}</span>
+          <span className="meta">hoje</span>
+        </div>
+      </div>
+
+      <div className="titulo-grupo">Por dia</div>
+      <div className="barras-dia" role="img" aria-label={`Custo por dia nos últimos ${periodo} dias`}>
+        {porDia.map((d) => (
+          <div key={d.dia} className="coluna-dia" title={`${dataCurta(d.dia)}: ${dinheiro(d.custo)}\n${detalheTokens(d)}`}>
+            {d.custo > 0 && <div className="barra-dia" style={{ height: `${Math.max(2, (100 * d.custo) / maiorDia)}%` }} />}
+          </div>
+        ))}
+      </div>
+      <div className="eixo-dias"><span>{dataCurta(dias[0])}</span><span>maior dia: {dinheiro(Math.max(...porDia.map((d) => d.custo)))}</span><span>hoje</span></div>
+
+      <div className="titulo-grupo">Por projeto</div>
+      {porProjeto.length === 0 && <p className="dica">Nenhum uso neste período.</p>}
+      {porProjeto.map((g) => {
+        const p = g.id && projetos.find((x) => x.id === g.id);
+        return (
+          <button
+            key={g.chave}
+            className="linha-custo-projeto"
+            disabled={!p}
+            onClick={() => p && aoAbrir(p)}
+            title={`${g.nome}: ${dinheiro(g.custo)}\n${detalheTokens(g)}${p ? '\nClique para abrir o projeto' : '\nPasta sem projeto no vault'}`}
+          >
+            <span className="nome">{g.nome}</span>
+            <span className="valor">{dinheiro(g.custo)}</span>
+            <span className="trilho"><span style={{ width: `${(100 * g.custo) / maiorProjeto}%` }} /></span>
+          </button>
+        );
+      })}
+      <p className="dica">
+        Preço de API equivalente, o mesmo cálculo do custo das sessões (Opus 5.5: $4 entrada, $20 saída por milhão de tokens).
+        Na assinatura não há cobrança por token: serve para comparar dias e projetos.
+        {dados.semPreco?.length > 0 && ` Sem preço cadastrado (contam só os tokens): ${dados.semPreco.join(', ')}.`}
+      </p>
+    </div>
+  );
+}
+
+function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoPorEspaco, totalEsperando, custoPorEspaco, servicos, aoAbrir, aoFechar, aoBuscar, aoNovo, aoRemover, aoRestaurar, aoAcao, estado }) {
   const [aba, setAba] = useState('projetos');
   const [tarefas, setTarefas] = useState(null);
   const [soDoProjeto, setSoDoProjeto] = useState(true);
@@ -266,7 +404,7 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
     <button className={`item-projeto ${p.id === ativo ? 'ativo' : ''} ${abertos.includes(p.id) ? 'aberto' : ''}`} onClick={() => aoAbrir(p)}>
       <span className="nome">{p.nome}</span>
       {custoPorEspaco[p.id] > 0 && <span className="custo-projeto" title="custo das sessões abertas neste projeto">{formatarCusto(custoPorEspaco[p.id])}</span>}
-      {esperandoPorEspaco[p.id] > 0 && <span className="selo-espera" title="sessões esperando você">{esperandoPorEspaco[p.id]}</span>}
+      {esperandoPorEspaco[p.id] > 0 && <span className="selo-espera" title="conversas e vídeos esperando você">{esperandoPorEspaco[p.id]}</span>}
       {p.servico && servicos[p.id] && <span className={`bolinha-servico ${servicos[p.id].replace(' ', '-')}`} title={`${p.servico}: ${servicos[p.id]}`} />}
       <span className={`meta ${p.pastaExiste === false ? 'erro' : ''}`}>
         {p.id === 'geral' ? 'pasta da Katarina'
@@ -309,19 +447,16 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
   return (
     <aside className="lateral">
       <div className="topo-lateral">
-        <span className="marca">◆ Katarina Canvas</span>
-        {totalEsperando > 0 && <span className="selo-espera grande" title="sessões esperando você (Ctrl+Shift+E vai até elas)">{totalEsperando} esperando</span>}
-        <button
-          className="botao-modo"
-          aria-label={`Tema: ${MODOS[modo.preferencia]}`}
-          title={`Tema: ${MODOS[modo.preferencia]} (clique: Sistema → Claro → Escuro)`}
-          onClick={modo.trocar}
-        >{ICONE_MODO[modo.preferencia]}</button>
+        <Olho estado={estado} tamanho={34} />
+        <span className="marca">Katarina</span>
+        {totalEsperando > 0 && <span className="selo-espera grande" title="Conversas e vídeos esperando você (Ctrl+Shift+E vai até eles)">{totalEsperando} esperando</span>}
       </div>
       <button className="botao-busca" onClick={aoBuscar}>⌕ Buscar <kbd>Ctrl+K</kbd></button>
       <div className="abas-lateral">
         <button className={aba === 'projetos' ? 'ativa' : ''} onClick={() => setAba('projetos')}>Projetos</button>
         <button className={aba === 'tarefas' ? 'ativa' : ''} onClick={() => setAba('tarefas')}>Tarefas</button>
+        <button className={aba === 'historico' ? 'ativa' : ''} onClick={() => setAba('historico')}>Histórico</button>
+        <button className={aba === 'custo' ? 'ativa' : ''} onClick={() => setAba('custo')}>Custo</button>
       </div>
       <div className="conteudo-lateral">
         {aba === 'projetos' && (
@@ -365,7 +500,10 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
             {tarefas && GRUPOS.every(([c]) => !filtrar(tarefas[c] || []).length) && <p className="dica">Nenhuma tarefa aberta{soDoProjeto && infoAtivo?.nota ? ' deste projeto' : ''}.</p>}
           </>
         )}
+        {aba === 'historico' && infoAtivo && <PainelHistorico info={infoAtivo} aoAcao={aoAcao} />}
+        {aba === 'custo' && <PainelCusto projetos={projetos} aoAbrir={aoAbrir} />}
       </div>
+      <Renders projetos={projetos} aoAbrir={aoAbrir} />
     </aside>
   );
 }
@@ -380,7 +518,7 @@ function App() {
   const [terminais, setTerminais] = useState({}); // id do espaço -> ids dos terminais
   const [servicos, setServicos] = useState({}); // id do espaço -> estado do serviço do projeto (último visto)
   const carregarProjetos = () => api.projetosListar().then(setProjetos).catch(() => {});
-  const modo = useModo();
+  const [espera, setEspera] = useState({}); // id do espaço -> { midias: ids sem OK, trabalhando: sessões ocupadas }
 
   useEffect(() => {
     api.espacosLer().then((e) => {
@@ -441,6 +579,7 @@ function App() {
       return p.id === ativo && !resto.includes('geral') ? [...resto, 'geral'] : resto;
     });
     setTerminais((t) => ({ ...t, [p.id]: [] }));
+    setEspera((v) => ({ ...v, [p.id]: undefined }));
     api.espacoFechar(p.id);
   };
 
@@ -480,6 +619,7 @@ function App() {
   const rodizio = useRef(0);
   const proximaEsperando = () => {
     const lista = Object.entries(terminais).flatMap(([e, ids]) => ids.filter((i) => avisos[i]).map((i) => ({ e, i, p: avisos[i] === 'permissao' ? 0 : 1 })))
+      .concat(Object.entries(espera).flatMap(([e, v]) => (v?.midias || []).map((i) => ({ e, i, p: 2 }))))
       .sort((a, b) => a.p - b.p);
     if (!lista.length) return;
     const alvo = lista[rodizio.current++ % lista.length];
@@ -520,15 +660,17 @@ function App() {
   atual.current.irPara = irPara;
 
   const aoMudarTerminais = useRef((idEspaco, ids) => setTerminais((t) => ({ ...t, [idEspaco]: ids }))).current;
-  const esperandoPorEspaco = Object.fromEntries(Object.entries(terminais).map(([e, ids]) => [e, ids.filter((i) => avisos[i]).length]));
+  const esperandoPorEspaco = Object.fromEntries(Object.entries(terminais).map(([e, ids]) => [e, ids.filter((i) => avisos[i]).length + (espera[e]?.midias.length || 0)]));
+  const aoMudarEspera = useRef((idEspaco, v) => setEspera((x) => ({ ...x, [idEspaco]: v }))).current;
+  const alguemTrabalha = Object.values(espera).some((v) => v?.trabalhando > 0);
   const totalEsperando = Object.values(esperandoPorEspaco).reduce((s, n) => s + n, 0);
   // Custo das sessões abertas de cada espaço (terminais fechados saem da conta).
   const custoPorEspaco = Object.fromEntries(Object.entries(terminais).map(([e, ids]) => [e, ids.reduce((s, i) => s + (custos[i] || 0), 0)]));
 
   if (!salvos) return <div className="app carregando">abrindo…</div>;
   return (
-    <Theme theme={modo.modo === 'dark' ? stoneTheme : matchaTheme} mode={modo.modo}>
-    <ModoContexto.Provider value={modo.modo}>
+    <Theme theme={stoneTheme} mode="dark">
+    <ModoContexto.Provider value="dark">
     <div className="app">
       <BarraLateral
         projetos={visiveis}
@@ -546,7 +688,8 @@ function App() {
         aoNovo={() => setNovoProjeto(true)}
         aoRemover={remover}
         aoRestaurar={restaurar}
-        modo={modo}
+        aoAcao={acao}
+        estado={totalEsperando ? 'espera' : alguemTrabalha ? 'trabalhando' : 'livre'}
       />
       {paleta && <Paleta projetos={visiveis} aoFechar={() => setPaleta(false)} aoEscolher={escolher} />}
       {novoProjeto && <NovoProjeto aoFechar={() => setNovoProjeto(false)} aoCriar={criarProjeto} />}
@@ -557,7 +700,7 @@ function App() {
           return (
             <div key={id} className="caixa-espaco" style={{ display: id === ativo ? 'flex' : 'none' }}>
               <ReactFlowProvider>
-                <Espaco id={id} info={info} salvo={salvos.espacos[id]} ativo={id === ativo} aoMudarTerminais={aoMudarTerminais} />
+                <Espaco id={id} info={info} salvo={salvos.espacos[id]} ativo={id === ativo} aoMudarTerminais={aoMudarTerminais} aoMudarEspera={aoMudarEspera} />
               </ReactFlowProvider>
             </div>
           );

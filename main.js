@@ -6,6 +6,9 @@ const os = require('os');
 const { execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const pty = require('@lydell/node-pty');
+const conversa = require('./conversa.js');
+const midia = require('./midia.js');
+const renders = require('./renders.js');
 
 const KATARINA_DIR = 'C:\\Users\\User\\Katarina';
 const VAULT = (() => {
@@ -20,6 +23,7 @@ const PROJETOS_DIR = path.join(CLAUDE_DIR, 'projects');
 const TESTE = Boolean(process.env.KC_TESTE);
 // KC_TEMA=light|dark força o modo de cor do sistema (para testar os dois temas sem mexer no Windows).
 if (process.env.KC_TEMA) nativeTheme.themeSource = process.env.KC_TEMA;
+const PASTA_RENDERS = TESTE ? path.join(os.tmpdir(), 'katarina-canvas-teste-renders') : path.join(KATARINA_DIR, 'dados', 'renders');
 // Perfis do Chrome: o do espaço Geral (o mesmo do MCP "navegador" fora do canvas) e um por projeto.
 const PERFIL_GERAL = TESTE ? path.join(os.tmpdir(), 'katarina-canvas-teste-chrome') : 'C:\\Users\\User\\Katarina\\dados\\navegador';
 const PERFIS_PROJETOS = TESTE ? path.join(os.tmpdir(), 'katarina-canvas-teste-chrome-espacos') : 'C:\\Users\\User\\Katarina\\dados\\navegador-espacos';
@@ -302,6 +306,7 @@ function atualizarSessoes() {
   mapearDonos(desconhecidos);
 
   for (const [id, t] of terminais) {
+    if (t.simulada) continue; // a bateria de testes faz de conta que há uma sessão aqui
     // Se o usuário saiu e abriu o claude de novo no mesmo terminal, vale a mais recente.
     const minhas = abertas.filter((s) => donoPorPid.get(s.pid) === id).sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
     const s = minhas[0] || null;
@@ -335,6 +340,40 @@ function digitarPromptInicial(t) {
   }, 2500);
 }
 
+// ---------- Chat ----------
+// O chat do bloco lê a transcrição e escreve no terminal da mesma sessão (que segue rodando, escondido).
+
+ipcMain.handle('conversa:ler', (_e, id) => {
+  const t = terminais.get(id);
+  const pasta = t?.sessao && (t.pastaSessao || acharPastaSessao(t.sessao.sessionId));
+  return pasta ? conversa.lerConversa(`${pasta}.jsonl`, t.sessao.cwd) : [];
+});
+
+// Só envia com o campo de texto do Claude livre: num menu, o texto viraria a escolha de uma opção.
+ipcMain.handle('conversa:enviar', async (_e, id, bruto) => {
+  const t = terminais.get(id);
+  if (!t) return { erro: 'Esta conversa já foi fechada.' };
+  if (!t.sessao) return { erro: 'A Katarina ainda está abrindo. Tente de novo em alguns segundos.' };
+  if (t.pergunta) return { erro: 'Ela fez uma pergunta. Responda no terminal primeiro.' };
+  if (opcoesDePermissao(await lerTela(id, 30)).length) return { erro: 'Ela está pedindo uma permissão. Responda antes de escrever.' };
+  // Sem caracteres de controle: um Esc no meio do texto seria um comando para o terminal.
+  const texto = String(bruto || '').replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f]/g, ' ').trim();
+  if (!texto) return { erro: 'Mensagem vazia.' };
+  // Várias linhas vão como colagem (senão cada quebra enviaria um pedaço).
+  t.proc.write(texto.includes('\n') ? `\x1b[200~${texto}\x1b[201~` : texto);
+  await new Promise((ok) => setTimeout(ok, texto.length > 400 || texto.includes('\n') ? 700 : 250));
+  if (terminais.get(id) !== t) return { erro: 'A conversa fechou antes do envio.' };
+  t.proc.write('\r');
+  if (t.aviso) definirAviso(id, null);
+  return { ok: true };
+});
+ipcMain.handle('conversa:permissao', async (_e, id) => {
+  const linhas = await lerTela(id, 30);
+  return { pedido: trechoDoPedido(linhas), opcoes: opcoesDePermissao(linhas) };
+});
+ipcMain.handle('conversa:decidir', (_e, id, resposta) => responderSessao({ sessao: id, resposta }));
+ipcMain.on('conversa:parar', (_e, id) => { const t = terminais.get(id); if (t?.sessao?.status === 'busy') t.proc.write('\x1b'); });
+
 // ---------- Subagentes ----------
 
 // <projeto>/<sessionId> (pasta dos subagentes; pode ainda não existir) ao lado de <projeto>/<sessionId>.jsonl.
@@ -350,17 +389,29 @@ function acharPastaSessao(sessionId) {
 
 const usaNavegador = (nomeFerramenta) => nomeFerramenta?.startsWith('mcp__navegador__');
 
-// Conversa principal: só interessa saber quando ela usa o navegador. Começa do fim (ignora o histórico).
+// Conversa principal ao vivo: itens do chat, vídeos e imagens que ela mostrou, uso do navegador e arquivos mexidos.
+// Começa do fim: o histórico o chat pede à parte (conversa:ler).
 function acompanharPrincipal(idTerm, t) {
   if (!t.principal) {
     const arquivo = `${t.pastaSessao}.jsonl`;
     let tam = 0;
-    try { tam = fs.statSync(arquivo).size; } catch { return; }
+    try {
+      const st = fs.statSync(arquivo);
+      // Conversa nova: o arquivo nasce já com a primeira mensagem dentro, e ela precisa aparecer.
+      tam = st.birthtimeMs >= t.criadoEm ? 0 : st.size;
+    } catch { return; }
     t.principal = { arquivo, offset: tam, resto: null };
   }
   for (const linha of lerNovasLinhas(t.principal)) {
     let r;
     try { r = JSON.parse(linha); } catch { continue; }
+    const itens = conversa.itensDaLinha(r, t.sessao?.cwd);
+    if (itens.length) enviar('conversa:itens', idTerm, itens);
+    for (const i of itens) {
+      if (i.tipo === 'pergunta') t.pergunta = i.ref;
+      else if (i.tipo === 'respondida' && i.de === t.pergunta) t.pergunta = null;
+      else if (i.tipo === 'kat') for (const m of i.midias || []) enviar('midia:nova', idTerm, midia.info(m));
+    }
     if (r.type !== 'assistant' || !Array.isArray(r.message?.content)) continue;
     if (r.message.content.some((c) => c.type === 'tool_use' && usaNavegador(c.name))) enviar('navegador:uso', idTerm, null);
     for (const c of r.message.content) anotarArquivo(idTerm, t, c);
@@ -1144,7 +1195,8 @@ function ultimaSessaoNaPasta(pasta) {
   return maior || null;
 }
 
-// Um item por projeto. O projeto de uma nota é o "projeto:" do frontmatter ou o começo do nome antes de " - "
+// Um item por projeto. O projeto de uma nota é o "projeto:" do frontmatter, a linha "Projeto: [[nota]]" do texto (uma
+// série ou plano dentro de um projeto não vira outro projeto) ou o começo do nome antes de " - "
 // ("GarimpaTech - regras…" é do GarimpaTech). A nota principal é a de nome igual ao do projeto: dela vêm
 // "pasta:" (código do projeto) e "tag:" (das tarefas; padrão: o nome sem espaços nem acentos).
 ipcMain.handle('projetos:listar', () => listarProjetos());
@@ -1156,7 +1208,8 @@ async function listarProjetos() {
     const caminho = vault.relativo(abs);
     const texto = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n');
     const nome = path.basename(caminho, '.md');
-    const projeto = String(vault.propriedade(texto, 'projeto') || nome.split(' - ')[0]).trim();
+    const ligado = texto.match(/^Projeto: \[\[(?:[^\]|#]*\/)?([^\]|#/]+)/m)?.[1];
+    const projeto = String(vault.propriedade(texto, 'projeto') || (ligado || nome).split(' - ')[0]).trim();
     if (!porProjeto.has(projeto)) porProjeto.set(projeto, []);
     porProjeto.get(projeto).push({ caminho, nome, texto, editada: fs.statSync(abs).mtimeMs });
   }
@@ -1239,6 +1292,98 @@ ipcMain.handle('tarefas:concluir', async (_e, caminho, numero, texto) => {
   } catch (e) {
     return { erro: e.message };
   }
+});
+
+// ---------- Histórico do projeto ----------
+// As conversas que a Katarina registra em Sessões/ (uma nota por sessão, com o resumo do Haiku), mais recentes primeiro.
+// Uma sessão é do projeto quando cita a pasta do código, uma nota do projeto ou o nome dele no título/resumo. A pasta
+// onde ela rodou só decide quando ela não cita projeto nenhum (quase tudo roda na pasta da Katarina).
+const normalizado = (s) => semAcento(String(s || '')).toLowerCase().replace(/\\/g, '/');
+const escaparRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function projetosCitados(s, projetos) {
+  const corpo = normalizado(s.texto);
+  const cabeca = normalizado(`${s.titulo} ${s.resumo || ''}`);
+  const porNome = projetos.filter((p) => new RegExp(`(^|[^a-z0-9])${escaparRegex(normalizado(p.nome))}($|[^a-z0-9])`).test(cabeca));
+  // "Katarina Canvas" no título não é também do projeto "Katarina".
+  const nomes = porNome.filter((p) => !porNome.some((o) => o !== p && normalizado(o.nome).includes(normalizado(p.nome))));
+  return projetos.filter((p) => nomes.includes(p)
+    || (p.pasta && corpo.includes(`${normalizado(path.resolve(p.pasta))}/`))
+    || p.notas.some((n) => corpo.includes(normalizado(n))));
+}
+
+function pastaDoProjeto(diretorio, projetos) {
+  if (!diretorio) return null;
+  const d = `${normalizado(diretorio)}/`;
+  return projetos.filter((p) => p.pasta && d.startsWith(`${normalizado(path.resolve(p.pasta))}/`))
+    .sort((a, b) => b.pasta.length - a.pasta.length)[0] || null;
+}
+
+ipcMain.handle('historico:listar', async (_e, espaco) => {
+  const { vault } = await katarina();
+  const projetos = await listarProjetos();
+  const sessoes = [];
+  for (const abs of vault.listarNotas('Sessões')) {
+    let texto;
+    try { texto = fs.readFileSync(abs, 'utf8').replace(/\r\n/g, '\n'); } catch { continue; }
+    if (vault.propriedade(texto, 'tipo') !== 'sessao') continue;
+    const caminho = vault.relativo(abs);
+    const resumo = vault.propriedade(texto, 'resumo');
+    const s = {
+      caminho,
+      titulo: (texto.match(/^# (.+)$/m)?.[1] || path.basename(caminho, '.md').replace(/^\d{4}-\d{2}-\d{2} \d{4} - /, '')).trim(),
+      resumo: resumo && resumo !== 'pendente' ? String(resumo) : null,
+      data: String(vault.propriedade(texto, 'data') || ''),
+      inicio: String(vault.propriedade(texto, 'inicio') || ''),
+      sessionId: vault.propriedade(texto, 'sessao') || null,
+      diretorio: vault.propriedade(texto, 'diretorio') || null,
+      texto,
+    };
+    if (espaco !== 'geral') {
+      const citados = projetosCitados(s, projetos);
+      const donos = citados.length ? citados : [pastaDoProjeto(s.diretorio, projetos)].filter(Boolean);
+      if (!donos.some((p) => p.id === espaco)) continue;
+    }
+    delete s.texto;
+    sessoes.push(s);
+  }
+  sessoes.sort((a, b) => `${b.data} ${b.inicio}`.localeCompare(`${a.data} ${a.inicio}`));
+  return sessoes.slice(0, 40);
+});
+
+// ---------- Custo e tokens ----------
+// custo.mjs lê as transcrições de todas as pastas num processo à parte (são centenas de MB) e devolve o total por dia
+// e por pasta. Aqui cada pasta vira o projeto dono dela (a pasta mais específica), ou fica com o próprio nome.
+// Pasta sem projeto: as do vault, as temporárias e a do usuário viram um grupo só, com nome legível.
+function nomeDaPasta(pasta) {
+  if (!pasta) return '(sem pasta)';
+  const p = `${normalizado(pasta)}/`;
+  if (VAULT && p.startsWith(`${normalizado(VAULT)}/`)) return 'Vault do Obsidian';
+  if (/\/appdata\/(local\/temp|local\/claude|roaming\/claude)\//.test(p)) return 'Pastas temporárias';
+  if (p === `${normalizado(os.homedir())}/`) return 'Pasta do usuário';
+  return path.basename(pasta);
+}
+
+let custoEmAndamento = null;
+ipcMain.handle('custo:resumo', () => {
+  custoEmAndamento ||= new Promise((ok) => {
+    execFile(process.env.KC_NODE || 'node', ['--no-warnings', path.join(__dirname, 'custo.mjs'), path.join(app.getPath('userData'), 'custo-cache.json')],
+      { windowsHide: true, timeout: 300000, maxBuffer: 32 * 1024 * 1024 },
+      async (erro, saida) => {
+        try {
+          const r = JSON.parse(saida);
+          const projetos = await listarProjetos();
+          const linhas = r.linhas.map((l) => {
+            const p = pastaDoProjeto(l.pasta, projetos);
+            return { ...l, projeto: p ? p.nome : nomeDaPasta(l.pasta), idProjeto: p?.id || null };
+          });
+          ok({ linhas, semPreco: r.semPreco });
+        } catch (e) {
+          ok({ erro: erro?.message || e.message });
+        }
+      });
+  }).finally(() => { custoEmAndamento = null; });
+  return custoEmAndamento;
 });
 
 // Texto da nota e a hora da última alteração (para o bloco saber se a nota mudou enquanto ela era editada).
@@ -1682,6 +1827,10 @@ function vigiarVault() {
   }
 }
 
+// ---------- Progresso dos renders (renders.js) ----------
+ipcMain.handle('renders:listar', () => renders.listar(PASTA_RENDERS));
+ipcMain.on('renders:remover', (_e, id) => renders.remover(PASTA_RENDERS, id));
+
 // ---------- API local: a Katarina abre sessões no canvas ----------
 // Só em 127.0.0.1 e com token: a ferramenta canvas_abrir_sessao lê porta e token de dados/canvas.json.
 // O cabeçalho próprio também impede que uma página da web (que não sabe o token) chame a API.
@@ -1801,7 +1950,7 @@ function iniciarApi() {
       res.writeHead(codigo, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(obj));
     };
-    if (req.method !== 'POST' || !['/sessao', '/evento', '/status', '/sessoes', '/responder'].includes(req.url)) return responder(404, { erro: 'não encontrado' });
+    if (req.method !== 'POST' || !['/sessao', '/evento', '/status', '/sessoes', '/responder', '/midia'].includes(req.url)) return responder(404, { erro: 'não encontrado' });
     if (req.headers['x-katarina-token'] !== TOKEN_API) return responder(403, { erro: 'token inválido' });
     let corpo = '';
     req.on('data', (d) => {
@@ -1832,6 +1981,14 @@ function iniciarApi() {
         const r = await responderSessao(p);
         return responder(r.erro ? 400 : 200, r);
       }
+      if (req.url === '/midia') {
+        // Ferramenta canvas_mostrar: põe vídeos, imagens e áudios no espaço de quem pediu.
+        const itens = (Array.isArray(p.arquivos) ? p.arquivos : []).slice(0, 20).map((a) => midia.info(a));
+        const dono = p.pid ? await arvoreDeProcessos().then((arv) => (arv ? terminalAncestral(arv, Number(p.pid)) : null)) : null;
+        for (const i of itens) if (i) enviar('midia:nova', dono, i);
+        const achados = itens.filter(Boolean).length;
+        return responder(achados ? 200 : 400, achados ? { ok: true, mostrados: achados, recusados: itens.length - achados } : { erro: 'nenhum vídeo, imagem ou áudio encontrado nesses caminhos' });
+      }
       const cwd = p.cwd && fs.existsSync(p.cwd) ? p.cwd : 'C:\\Users\\User\\Katarina';
       // Quem pediu: sobe a árvore a partir do processo da ferramenta (MCP katarina -> claude -> terminal).
       const pai = p.pid ? await arvoreDeProcessos().then((arv) => (arv ? terminalAncestral(arv, Number(p.pid)) : null)) : null;
@@ -1852,7 +2009,7 @@ function criarJanela() {
   janela = new BrowserWindow({
     width: 1600,
     height: 950,
-    backgroundColor: '#0f1117',
+    backgroundColor: '#120e15',
     title: 'Katarina Canvas',
     icon: path.join(__dirname, 'icone.png'),
     // backgroundThrottling: os terminais e subagentes seguem atualizando com a janela em segundo plano.
@@ -1897,7 +2054,7 @@ async function rodarTeste(pasta) {
   if (process.env.KC_TESTE_SUITE) {
     try {
       await require('./teste-suite.js')(process.env.KC_TESTE_SUITE, {
-        janela, terminais, definirAviso, receberEvento, esperar, print, VAULT, navegadores, avisosDeTeste, anotarArquivo,
+        janela, terminais, definirAviso, receberEvento, esperar, print, VAULT, navegadores, avisosDeTeste, anotarArquivo, PASTA_RENDERS,
       });
     } catch (e) {
       console.log('[suite] ERRO (a bateria parou):', e.stack || e.message);
@@ -1934,7 +2091,7 @@ async function rodarTeste(pasta) {
 if (TESTE) {
   const pastaTeste = path.join(os.tmpdir(), 'katarina-canvas-teste');
   if (process.env.KC_TESTE_LIMPAR) {
-    for (const p of [pastaTeste, PERFIL_GERAL, PERFIS_PROJETOS]) fs.rmSync(p, { recursive: true, force: true });
+    for (const p of [pastaTeste, PERFIL_GERAL, PERFIS_PROJETOS, PASTA_RENDERS]) fs.rmSync(p, { recursive: true, force: true });
   }
   app.setPath('userData', pastaTeste);
 }
@@ -1954,10 +2111,12 @@ app.on('second-instance', () => {
 app.whenReady().then(() => {
   if (!copiaUnica) return;
   escreverArquivoHooks();
+  midia.iniciar(() => janela);
   navegadorDe('geral'); // o do Geral sobe sempre: os logins dele são copiados para os dos projetos
   iniciarApi();
   vigiarVault();
   criarJanela();
+  renders.vigiar(PASTA_RENDERS, (lista) => enviar('renders:mudou', lista));
   setInterval(atualizarSessoes, 1500);
   setInterval(atualizarAgentes, 1000);
   setInterval(hibernarOciosos, Math.min(60000, HIBERNAR_DEPOIS));

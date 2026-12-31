@@ -44,7 +44,7 @@ module.exports = async function suite(fase, c) {
     checar('barra lista os projetos', nomes.includes('Geral') && nomes.includes('GarimpaTech'), nomes.join(' | '));
     checar('abre o GarimpaTech', await abrirProjeto('GarimpaTech'));
     await esperar(3000);
-    checar('espaço novo: terminal, nota, navegador e git', (await tiposVisiveis()) === 'git,navegador,nota,terminal', await tiposVisiveis());
+    checar('espaço novo: terminal, nota, navegador e git', (await tiposVisiveis()) === 'git,navegador,nota,olho,terminal', await tiposVisiveis());
     const h1 = await js(`${visivel}.querySelector('.corpo-nota h1')?.textContent`);
     checar('nota renderizada', h1 === 'GarimpaTech', h1);
     const branch = await js(`${visivel}.querySelector('.bloco.git .cabecalho .sub')?.textContent || ''`);
@@ -195,7 +195,7 @@ module.exports = async function suite(fase, c) {
     // Reaberto com os mesmos dados: o espaço ativo era o GarimpaTech
     await esperar(3000);
     const tipos = await tiposVisiveis();
-    checar('reabre no último espaço com o layout salvo', tipos === 'git,navegador,nota,tarefa,terminal,terminal', tipos);
+    checar('reabre no último espaço com o layout salvo', tipos === 'git,navegador,nota,olho,tarefa,terminal,terminal', tipos);
     checar('ligação da tarefa restaurada', await js(`Boolean(${visivel}.querySelector('.react-flow__edge.ligacao.tarefa'))`));
     await esperar(6000);
     const abasProjeto = await abas();
@@ -218,7 +218,7 @@ module.exports = async function suite(fase, c) {
     await abrirProjeto('GarimpaTech');
     await esperar(4000);
     const tipos = await tiposVisiveis();
-    checar('reabrir traz o layout de volta', tipos === 'git,navegador,nota,tarefa,terminal,terminal', tipos);
+    checar('reabrir traz o layout de volta', tipos === 'git,navegador,nota,olho,tarefa,terminal,terminal', tipos);
     checar('reabrir sobe as sessões de novo', terminais.size === antes, `${terminais.size}`);
     await esperar(6000);
     checar('reabrir traz as abas', (await abas()).some((u) => u.includes('example.com')));
@@ -653,13 +653,22 @@ module.exports = async function suite(fase, c) {
     checar('claude pronto no terminal', Boolean(t?.sessao));
     if (t?.sessao && fase === 'r1') {
       await esperar(3000);
-      t.proc.write('Teste do canvas: memorize a palavra abacaxi-kc e responda apenas ok.');
-      await esperar(800);
-      t.proc.write('\r');
+      // Pelo chat, com o Claude de verdade: duas linhas numa mensagem só, a resposta e um arquivo mostrado por ela.
+      const idT = [...terminais].find(([, x]) => x === t)[0];
+      const foto = path.join(require('os').tmpdir(), 'kc-teste-foto-v1.png');
+      fs.copyFileSync(path.join(__dirname, 'icone.png'), foto);
+      const r = await js(`window.canvas.conversaEnviar(${JSON.stringify(idT)}, ${JSON.stringify(`Teste do canvas: memorize a palavra abacaxi-kc.\nMostre o arquivo ${foto} com a ferramenta canvas_mostrar, sem fazer mais nada, e responda apenas: feito-kc`)})`);
+      checar('chat envia para o claude', Boolean(r?.ok), JSON.stringify(r));
       for (let i = 0; i < 60 && t.sessao.status !== 'busy'; i++) await esperar(500);
       for (let i = 0; i < 120 && t.sessao.status !== 'idle'; i++) await esperar(1000);
       fs.writeFileSync(path.join(require('os').tmpdir(), 'kc-teste-sessao.txt'), t.sessao.sessionId);
       await esperar(2500); // layout gravado com o sessionId
+      const falas = String(await js(`${visivel}.querySelector('.falas')?.innerText || ''`));
+      checar('mensagem de duas linhas chega inteira e uma vez só', (falas.match(/abacaxi-kc/g) || []).length === 1, falas.slice(-500));
+      checar('resposta do claude aparece no chat', String(await js(`[...${visivel}.querySelectorAll('.fala.kat')].pop()?.innerText || ''`)).includes('feito-kc'));
+      checar('canvas_mostrar põe a imagem no espaço, ligada à sessão', await js(`Boolean(${visivel}.querySelector('.bloco.midia img'))`));
+      await print('r1-chat-real');
+      await clicar('.cabecalho .link', 'Ver terminal');
       checar('sessão anotada', Boolean(t.sessao.sessionId), t.sessao.sessionId);
       // Custo e tokens chegam da barra de status (status.js) e aparecem no bloco
       for (let i = 0; i < 15 && !t.uso?.custo; i++) await esperar(1000);
@@ -745,7 +754,85 @@ module.exports = async function suite(fase, c) {
     await chamar('/responder', { sessao: codigo, resposta: 'negar' });
   }
 
+  if (fase === 'historico') {
+    // Abas Histórico e Custo da barra lateral. Só lê o vault (Sessões/) e as transcrições: não grava nada lá.
+    const titulos = () => js(`[...document.querySelectorAll('.titulo-historico')].map((x) => x.textContent)`);
+    const sessoes = fs.readdirSync(path.join(VAULT, 'Sessões')).filter((f) => f.endsWith('.md')).sort();
+    const tituloDe = (arquivo) => (fs.readFileSync(path.join(VAULT, 'Sessões', arquivo), 'utf8').match(/^# (.+)$/m) || [])[1]?.trim();
+    const daSessao = (trecho) => sessoes.map(tituloDe).find((t) => t && t.includes(trecho));
+
+    await abrirProjeto('Geral');
+    await esperar(800);
+    checar('aba Histórico existe', await abaLateral('Histórico'));
+    await esperar(1500);
+    const geral = await titulos();
+    checar('Geral lista as conversas, a mais recente primeiro', geral.length > 0 && geral[0] === tituloDe(sessoes[sessoes.length - 1]), `${geral.length} itens; primeiro: ${geral[0]}`);
+    checar('item tem data e resumo', await js(`Boolean(document.querySelector('.item-historico .meta')?.textContent.match(/\\d\\d\\/\\d\\d/)) && Boolean(document.querySelector('.resumo-historico'))`));
+    await print('historico-1-geral');
+
+    // Projetos reais do vault: cada um só com as conversas dele.
+    const casos = [
+      ['n8n', 'Bot Telegram no n8n', 'GarimpaTech: Awin'],
+      ['GarimpaTech', 'GarimpaTech: Awin', 'Bot Telegram no n8n'],
+      ['Katarina Canvas', 'Katarina Canvas: abas', 'GarimpaTech: Awin'],
+    ];
+    for (const [projeto, tem, naoTem] of casos) {
+      const esperado = daSessao(tem);
+      const proibido = daSessao(naoTem);
+      if (!esperado || !(await abrirProjeto(projeto))) { console.log(`[suite] (pulado: ${projeto} ou a sessão "${tem}" não existe neste vault)`); continue; }
+      await esperar(1200);
+      await abaLateral('Histórico');
+      await esperar(1500);
+      const lista = await titulos();
+      checar(`${projeto}: tem "${tem}" e não tem "${naoTem}"`, lista.includes(esperado) && !lista.includes(proibido), lista.slice(0, 6).join(' | '));
+    }
+    checar('Katarina não leva as conversas do Katarina Canvas', await (async () => {
+      // Nome exato: "Katarina" também está em "Katarina Canvas".
+      if (!(await js(`(() => { const b = [...document.querySelectorAll('.item-projeto')].find((x) => x.querySelector('.nome')?.textContent === 'Katarina'); if (b) b.click(); return Boolean(b); })()`))) return true;
+      await esperar(1200);
+      await abaLateral('Histórico');
+      await esperar(1500);
+      return !(await titulos()).includes(daSessao('Katarina Canvas: abas'));
+    })());
+
+    const antes = (await tiposVisiveis()).split(',').filter((t) => t === 'nota').length;
+    await js(`document.querySelector('.abrir-historico')?.click()`);
+    await esperar(1500);
+    checar('clicar na conversa abre a nota no canvas', (await tiposVisiveis()).split(',').filter((t) => t === 'nota').length === antes + 1, await tiposVisiveis());
+    checar('conversa tem o botão Retomar', await js(`Boolean(document.querySelector('.retomar-historico'))`));
+    await print('historico-2-projeto');
+
+    checar('aba Custo existe', await abaLateral('Custo'));
+    let pronto = false;
+    for (let i = 0; i < 60 && !pronto; i++) { await esperar(1000); pronto = await js(`Boolean(document.querySelector('.valor-custo') || document.querySelector('.conteudo-lateral .erro'))`); }
+    const erro = await js(`document.querySelector('.conteudo-lateral .erro')?.textContent || ''`);
+    checar('Custo calcula sem erro', pronto && !erro, erro);
+    const barras = () => js(`document.querySelectorAll('.coluna-dia').length`);
+    await clicar('.periodos button', '30 dias');
+    await esperar(400);
+    checar('30 dias = 30 colunas', (await barras()) === 30, String(await barras()));
+    checar('total em dólar e lista por projeto', await js(`/^\\$\\d+\\.\\d\\d$/.test(document.querySelector('.valor-custo')?.textContent || '') && document.querySelectorAll('.linha-custo-projeto').length > 0`));
+    await clicar('.periodos button', '7 dias');
+    await esperar(400);
+    checar('7 dias = 7 colunas', (await barras()) === 7, String(await barras()));
+    const nProjetos = await js(`document.querySelectorAll('.linha-custo-projeto').length`);
+    const somaProjetos = await js(`[...document.querySelectorAll('.linha-custo-projeto .valor')].reduce((s, x) => s + Number(x.textContent.slice(1)), 0)`);
+    const total = await js(`Number(document.querySelector('.valor-custo').textContent.slice(1))`);
+    checar('soma dos projetos bate com o total (arredondamento)', Math.abs(somaProjetos - total) <= 0.01 * nProjetos + 0.01, `${somaProjetos.toFixed(2)} vs ${total}`);
+    await print('historico-3-custo');
+    await clicar('.periodos button', '30 dias');
+  }
+
   if (fase === 'projetos') {
+    // Nota com "Projeto: [[Outro - parte]]" entra no projeto Outro, em vez de virar um projeto novo na barra.
+    const parte = path.join(VAULT, 'Projetos', 'zz serie kc - plano.md');
+    fs.writeFileSync(parte, '---\ntipo: projeto\n---\nProjeto: [[Historinhas animadas - RETOMADA]]\n');
+    try {
+      const lista = await js('window.canvas.projetosListar()');
+      checar('série de um projeto não vira outro projeto', !lista.some((p) => p.nome === 'zz serie kc') && lista.find((p) => p.nome === 'Historinhas animadas')?.notas.includes('Projetos/zz serie kc - plano.md'), lista.map((p) => p.nome).join(' | '));
+    } finally {
+      fs.unlinkSync(parte);
+    }
     // Projeto novo pelo formulário, remover do canvas (a nota fica no vault) e restaurar.
     // No fim apaga só a nota que o próprio teste criou.
     const nome = 'zz Projeto KC';
@@ -835,6 +922,209 @@ module.exports = async function suite(fase, c) {
     checar('nota do teste apagada some da lista', !(await nomes()).includes(nome));
   }
 
+  if (fase === 'v3') {
+    // Reforma v3: chat lido da transcrição, vídeo que aparece sozinho, comentário, aprovação, versões e arrumação.
+    // Sem Claude: a sessão é de mentira (uma transcrição temporária) e o que o chat envia cai num PowerShell.
+    const { execFileSync } = require('child_process');
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'kc-teste-v3-'));
+    const video = (nome, cor) => {
+      const p = path.join(dir, nome);
+      execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=s=360x640:d=8:r=24,drawbox=c=${cor}:t=40`, '-pix_fmt', 'yuv420p', p]);
+      return p;
+    };
+    const v1 = video('cena-v1.mp4', 'red');
+    await abrirProjeto('Geral');
+    await esperar(2500);
+    const [idT] = await terminaisVisiveis();
+    const t = terminais.get(idT);
+    const base = path.join(dir, '00000000-0000-4000-8000-000000000000');
+    let n = 0;
+    const linha = (o) => fs.appendFileSync(`${base}.jsonl`, `${JSON.stringify({ uuid: `u${n++}`, timestamp: new Date().toISOString(), ...o })}\n`);
+    const kat = (...content) => linha({ type: 'assistant', message: { content } });
+    linha({ type: 'user', message: { content: 'mensagem antiga' } });
+    kat({ type: 'text', text: 'Resposta **antiga**.' }, { type: 'tool_use', id: 'x', name: 'Bash', input: { description: 'Rodou um teste' } });
+    const sessao = (status) => { t.sessao = { sessionId: path.basename(base), nome: 'teste', status, cwd: dir }; janela.webContents.send('sessao:status', idT, t.sessao); };
+    t.simulada = true;
+    t.pastaSessao = base;
+    sessao('idle');
+    await esperar(2500);
+    const conversa = () => js(`${visivel}.querySelector('.falas')?.innerText || ''`);
+    const h = await conversa();
+    checar('chat mostra o histórico', h.includes('mensagem antiga') && h.includes('Resposta antiga.') && h.includes('Rodou um teste'), h.slice(0, 120));
+    checar('markdown vira negrito', await js(`${visivel}.querySelector('.fala.kat strong')?.textContent === 'antiga'`));
+    checar('terminal escondido, com largura de verdade', await js(`(() => { const e = ${visivel}.querySelector('.corpo-terminal'); return getComputedStyle(e).visibility === 'hidden' && e.offsetWidth >= 800; })()`));
+    kat({ type: 'text', text: '<img src=x onerror="window.__xss=1"> ok' });
+    linha({ type: 'user', isMeta: true, message: { content: '<channel source="plugin:telegram:telegram" chat_id="1">\noi do celular\n</channel>' } });
+    kat({ type: 'text', text: `Pronto: \`${v1}\`` });
+    await esperar(3500);
+    const h2 = await conversa();
+    checar('mensagem do Telegram aparece no chat', h2.includes('oi do celular') && h2.includes('pelo Telegram'));
+    checar('HTML da conversa não executa', !(await js('window.__xss')));
+    const bloco = `${visivel}.querySelector('.bloco.midia')`;
+    checar('vídeo citado aparece sozinho no canvas', await js(`Boolean(${bloco})`));
+    checar('vídeo carrega', (await js(`${bloco}.querySelector('video').duration`)) === 8, String(await js(`${bloco}.querySelector('video')?.duration`)));
+    checar('olho espera e lista o vídeo', (await js(`${visivel}.querySelector('.bloco-olho').innerText`)).includes('cena'), await js(`${visivel}.querySelector('.bloco-olho').innerText`));
+    checar('barra lateral conta o vídeo', (await js(`document.querySelector('.topo-lateral .selo-espera')?.textContent || ''`)).includes('1'));
+    const sobrepostos = () => js(`(() => { const r = [...${visivel}.querySelectorAll('.react-flow__node')].map((e) => [e.dataset.id, e.getBoundingClientRect()]); const s = []; r.forEach(([a, x], i) => r.slice(i + 1).forEach(([b, y]) => { if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) s.push(a + '/' + b); })); return s.join(' '); })()`);
+    checar('nenhum bloco em cima do outro', (await sobrepostos()) === '', await sobrepostos());
+
+    // Pular no vídeo e comentar: marca, quadro salvo e texto enviado à sessão
+    await js(`(() => { ${bloco}.querySelector('video').currentTime = 3; })()`);
+    await esperar(700);
+    checar('pula para o segundo certo', Math.abs((await js(`${bloco}.querySelector('video').currentTime`)) - 3) < 0.05);
+    const digitar = (sel, texto, tag = 'HTMLInputElement') => js(`(() => { const e = ${visivel}.querySelector(${JSON.stringify(sel)}); Object.getOwnPropertyDescriptor(${tag}.prototype, 'value').set.call(e, ${JSON.stringify(texto)}); e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await clicar('.acoes-midia button', 'Comentar');
+    await esperar(300);
+    await digitar('.comentar input', 'mao torta');
+    await clicar('.comentar button', 'Marcar');
+    await esperar(1200);
+    checar('comentário fica no segundo', (await js(`${bloco}.querySelector('.notas-midia').innerText`)).includes('0:03'));
+    const quadros = path.join(require('electron').app.getPath('userData'), 'quadros');
+    checar('quadro do vídeo salvo em arquivo', fs.existsSync(quadros) && fs.readdirSync(quadros).some((f) => f.includes('0m03s') && fs.statSync(path.join(quadros, f)).size > 3000));
+    const escritos = [];
+    const original = t.proc.write.bind(t.proc);
+    t.proc.write = (d) => { escritos.push(d); };
+    await clicar('.acoes-midia button', 'Pedir 1 mudança');
+    await esperar(1800);
+    checar('pedido de mudança vai para a sessão, com tempo e quadro', /Mudanças em cena-v1\.mp4[\s\S]*0:03: mao torta \(quadro: .*\.jpg\)/.test(escritos.join('')) && escritos[escritos.length - 1] === '\r', JSON.stringify(escritos).slice(0, 220));
+    checar('vídeo sai da fila', !(await js(`${visivel}.querySelector('.bloco-olho').innerText`)).includes('para aprovar'));
+
+    // Versão nova: mesmo bloco, comparação e aprovação; citar de novo não reabre
+    const v2 = video('cena-v2.mp4', 'blue');
+    kat({ type: 'tool_use', id: 'tg', name: 'mcp__plugin_telegram_telegram__reply', input: { text: 'v2 pronta', files: [v2] } });
+    await esperar(3000);
+    checar('v2 entra no mesmo bloco', (await js(`${visivel}.querySelectorAll('.bloco.midia').length`)) === 1 && (await js(`${bloco}.querySelector('.versoes .ativa').textContent`)) === 'v2');
+    await clicar('.acoes-midia button', 'Comparar');
+    await esperar(1800);
+    checar('compara v1 e v2 lado a lado', (await js(`${bloco}.querySelectorAll('video').length`)) === 2);
+    await js(`${bloco}.querySelector('.lado-palco:last-child video').play()`);
+    await esperar(1500);
+    checar('as duas tocam juntas', await js(`(() => { const [a, b] = ${bloco}.querySelectorAll('video'); const ok = !a.paused && !b.paused && Math.abs(a.currentTime - b.currentTime) < 0.3; b.pause(); return ok; })()`));
+    checar('comparando, nada se sobrepõe', (await sobrepostos()) === '', await sobrepostos());
+    await print('v3-comparar');
+    escritos.length = 0;
+    await clicar('.acoes-midia button', 'Aprovar');
+    await esperar(1500);
+    checar('aprovar avisa a sessão', /^Aprovado: cena-v2\.mp4/.test(escritos.join('')), JSON.stringify(escritos).slice(0, 160));
+    kat({ type: 'text', text: `Registrei a aprovação de ${v2}` });
+    await esperar(2500);
+    checar('citar vídeo aprovado não pede aprovação de novo', await js(`${bloco}.classList.contains('aprovado')`));
+
+    // Chat: enviar, proteção de menu e pergunta
+    escritos.length = 0;
+    await digitar('.escrever textarea', 'ola katarina', 'HTMLTextAreaElement');
+    await js(`${visivel}.querySelector('.escrever textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+    await esperar(1200);
+    checar('Enter envia a mensagem', escritos.join('') === 'ola katarina\r', JSON.stringify(escritos));
+    checar('mensagem aparece na hora', (await conversa()).includes('ola katarina'));
+    linha({ type: 'user', message: { content: 'ola katarina' } });
+    await esperar(2000);
+    checar('e não repete quando a transcrição confirma', (await conversa()).split('ola katarina').length === 2);
+    kat({ type: 'tool_use', id: 'perg', name: 'AskUserQuestion', input: { questions: [{ question: 'Qual cor?', options: [{ label: 'Azul' }] }] } });
+    await esperar(1800);
+    checar('com pergunta aberta, o chat não escreve no menu', Boolean((await js(`window.canvas.conversaEnviar(${JSON.stringify(idT)}, 'x')`))?.erro));
+    linha({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'perg', content: 'Azul' }] } });
+    await esperar(1500);
+    checar('depois de respondida, volta a enviar', Boolean((await js(`window.canvas.conversaEnviar(${JSON.stringify(idT)}, 'y')`))?.ok));
+    checar('arquivo fora da lista não é servido', (await js(`fetch('kc-midia://arquivo/' + btoa('C:\\\\Windows\\\\win.ini')).then((r) => r.status).catch(() => 403)`)) === 403);
+
+    // Permissão pelo chat (menu falso, mesmo formato do Claude Code)
+    t.proc.write = original;
+    original(`cls; Write-Host 'Bash command'; Write-Host '  git push'; Write-Host '> 1. Yes'; Write-Host "  2. Yes, and don't ask again"; Write-Host '  3. No'; $k=[Console]::ReadKey($true); cls; Write-Host "ESCOLHEU=$($k.KeyChar)"\r`);
+    await esperar(2500);
+    definirAviso(idT, { tipo: 'permissao', mensagem: 'teste' });
+    await esperar(1800);
+    checar('permissão aparece no chat', (await js(`${visivel}.querySelector('.pedido-chat')?.innerText || ''`)).includes('git push'));
+    console.log('[suite] (permissão lida:', JSON.stringify(await js(`window.canvas.conversaPermissao(${JSON.stringify(idT)})`)), JSON.stringify(await js(`${visivel}.querySelector('.pedido-chat')?.innerText`)), ')');
+    await print('v3-permissao');
+    await clicar('.botoes-pedido button', 'Negar');
+    await esperar(3000);
+    checar('Negar aperta a opção certa', (await js(`${visivel}.querySelector('.xterm-rows').textContent`)).includes('ESCOLHEU=3'));
+
+    // Mover fixa o bloco; Arrumar devolve
+    await clicar('.cabecalho .link', 'Ver terminal');
+    await esperar(500);
+    checar('Ver terminal mostra o terminal', await js(`getComputedStyle(${visivel}.querySelector('.corpo-terminal')).visibility === 'visible' && !${visivel}.querySelector('.conversa')`));
+    await clicar('.cabecalho .link', 'Ver conversa');
+    const caixaDe = () => js(`(() => { const r = ${bloco}.querySelector('.cabecalho strong').getBoundingClientRect(); return [Math.round(r.left + 5), Math.round(r.top + 5)]; })()`);
+    await clicar('.barra button', 'Arrumar');
+    await esperar(1200);
+    const [x, y] = await caixaDe();
+    janela.focus();
+    const mouse = (type, mx, my) => janela.webContents.sendInputEvent({ type, x: mx, y: my, button: 'left', clickCount: 1, ...(type === 'mouseMove' ? { modifiers: ['leftButtonDown'] } : {}) });
+    mouse('mouseDown', x, y);
+    for (let i = 1; i <= 8; i++) { mouse('mouseMove', x + i * 10, y + i * 20); await esperar(40); }
+    mouse('mouseUp', x + 80, y + 160);
+    await esperar(900);
+    const [x2, y2] = await caixaDe();
+    checar('bloco movido fica onde o usuário pôs', Math.abs(x2 - x - 80) < 25 && Math.abs(y2 - y - 160) < 25, `${x},${y} -> ${x2},${y2}`);
+    checar('os outros desviam dele', (await sobrepostos()) === '', await sobrepostos());
+    await clicar('.barra button', 'Arrumar');
+    await esperar(1200);
+    const [x3, y3] = await caixaDe();
+    checar('Arrumar devolve o bloco ao lugar', Math.abs(x3 - x) < 6 && Math.abs(y3 - y) < 6, `${x3},${y3}`);
+    await print('v3-arrumado');
+    await clicar('.barra button', 'Limpar');
+    await esperar(600);
+    checar('Limpar concluídos tira o vídeo aprovado', !(await js(`Boolean(${bloco})`)) && fs.existsSync(v2));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  if (fase === 'renders') {
+    // Barra de progresso: um render de mentira por pasta (com quadro vazio e quadro de fora) e um por passo.
+    const { pathToFileURL } = require('url');
+    process.env.KATARINA_RENDERS = c.PASTA_RENDERS;
+    const prog = await import(pathToFileURL('C:/Users/User/Katarina/lib/progresso.mjs').href);
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'kc-teste-renders-'));
+    const quadro = (n, texto = 'x') => fs.writeFileSync(path.join(dir, `q-${String(n).padStart(4, '0')}.png`), texto);
+    const tela = () => js(`document.querySelector('.renders')?.innerText || ''`);
+    const barra = () => js(`document.querySelector('.trilho-render')?.getAttribute('aria-valuenow')`);
+    checar('sem render, sem barra', (await tela()) === '');
+    prog.iniciar({ nome: 'Episódio de teste', alvo: dir, de: 1, ate: 20 });
+    for (let i = 1; i <= 4; i++) quadro(i);
+    quadro(5, ''); // reservado pelo Blender, ainda vazio
+    quadro(99); // fora da faixa
+    await esperar(2500);
+    const t1 = await tela();
+    checar('conta só quadros prontos da faixa', t1.includes('4 de 20 quadros') && (await barra()) === '20', t1);
+    checar('sem ritmo ainda, não inventa tempo', t1.includes('calculando'), t1);
+    quadro(5);
+    for (let i = 6; i <= 10; i++) quadro(i);
+    await esperar(2500);
+    const t2 = await tela();
+    checar('avança e estima o tempo', t2.includes('10 de 20 quadros') && t2.includes('faltam'), t2);
+    prog.iniciar({ nome: 'Por passo', alvo: path.join(dir, 'video.mp4'), total: 200 });
+    prog.passo(path.join(dir, 'video.mp4'), 50);
+    await esperar(2500);
+    checar('dois renders ao mesmo tempo', (await js(`document.querySelectorAll('.render').length`)) === 2 && (await tela()).includes('50 de 200'), await tela());
+    await print('renders');
+    for (let i = 11; i <= 20; i++) quadro(i);
+    await esperar(2500);
+    checar('quadros completos: montando', (await tela()).includes('montando o vídeo'), await tela());
+    prog.fim(dir);
+    prog.fim(path.join(dir, 'video.mp4'), 'faltou memória');
+    await esperar(2500);
+    const t3 = await tela();
+    checar('mostra pronto e erro', t3.includes('pronto') && t3.includes('faltou memória'), t3);
+    await print('renders-fim');
+    await js(`document.querySelectorAll('.tirar-render').forEach((b) => b.click())`);
+    await esperar(2500);
+    checar('× tira a barra e não apaga os quadros', (await tela()) === '' && fs.readdirSync(dir).length === 21);
+
+    // Parado, volta a andar e some: direto no módulo, com o relógio adiantado.
+    const renders = require('./renders.js');
+    const pasta = path.join(dir, 'registros');
+    fs.mkdirSync(pasta);
+    fs.writeFileSync(path.join(pasta, 'abc123.json'), JSON.stringify({ nome: 'p', alvo: dir, de: 1, ate: 30, inicio: 1 }));
+    const agora = Date.now();
+    await renders.listar(pasta, agora);
+    checar('3 min sem quadro novo: parado', (await renders.listar(pasta, agora + 200000))[0]?.estado === 'parado');
+    quadro(21);
+    checar('quadro novo: volta a renderizar', (await renders.listar(pasta, agora + 210000))[0]?.estado === 'renderizando');
+    checar('parado por 2 h some', (await renders.listar(pasta, agora + 3 * 3600000)).length === 0);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
   if (fase === 'layout') {
     // Responsividade: clica em cada controle da barra, da lateral e dos blocos, nos dois modos e em larguras
     // diferentes, e confere que nada muda de tamanho, vaza da barra ou corta texto. KC_LAYOUT_VOLTAS repete.
@@ -865,11 +1155,6 @@ module.exports = async function suite(fase, c) {
     })()`);
     const tecla = (sel, key) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return false; e.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true })); return true; })()`);
     const modelo = () => js(`(() => { const s = ${visivel}.querySelector('select.modelos'); const o = [...s.options].find((x) => x.value); if (!o) return false; const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-    const rotuloModo = () => js(`document.querySelector('.botao-modo')?.getAttribute('aria-label') || ''`);
-    const irParaModo = async (nome) => {
-      for (let i = 0; i < 3 && !(await rotuloModo()).includes(nome); i++) { await clicar('.botao-modo', ''); await esperar(400); }
-      return (await rotuloModo()).includes(nome);
-    };
     const acoes = [
       ['aba Tarefas', () => abaLateral('Tarefas')],
       ['aba Projetos', () => abaLateral('Projetos')],
@@ -887,18 +1172,14 @@ module.exports = async function suite(fase, c) {
     ];
     const larguras = [[1600, 900], [1100, 760]];
     const voltas = Number(process.env.KC_LAYOUT_VOLTAS || 2);
-    const porModo = {};
     await abrirProjeto('GarimpaTech');
     await esperar(2500);
     for (let volta = 1; volta <= voltas; volta++) {
-      for (const modo of ['Claro', 'Escuro']) {
-        checar(`[${modo}] modo trocado`, await irParaModo(modo));
-        await esperar(600);
+      for (const modo of ['Escuro']) {
         for (const [w, h] of larguras) {
           janela.setSize(w, h);
           await esperar(700);
           const base = await medir();
-          porModo[`${modo}-${w}`] = base;
           const tag = `[v${volta} ${modo} ${w}px]`;
           checar(`${tag} barra numa linha só, nada fora dela`, base.fora.length === 0, JSON.stringify(base.fora));
           checar(`${tag} nada vazando`, base.vazando.length === 0, JSON.stringify(base.vazando));
@@ -915,12 +1196,6 @@ module.exports = async function suite(fase, c) {
           if (volta === 1) await print(`layout-${modo.toLowerCase()}-${w}`);
         }
       }
-    }
-    for (const w of larguras.map(([x]) => x)) {
-      const c = porModo[`Claro-${w}`];
-      const e = porModo[`Escuro-${w}`];
-      const dif = ['lateral', 'topo', 'abas', 'barra', 'cabecalhos', 'alturas', 'fontes', 'textos'].filter((k) => JSON.stringify(c[k]) !== JSON.stringify(e[k]));
-      checar(`[${w}px] claro e escuro com os mesmos tamanhos`, dif.length === 0, dif.map((k) => `${k} ${JSON.stringify(c[k])} vs ${JSON.stringify(e[k])}`).join('; '));
     }
   }
 
