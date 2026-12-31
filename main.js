@@ -10,6 +10,7 @@ const conversa = require('./conversa.js');
 const midia = require('./midia.js');
 const renders = require('./renders.js');
 const agentes = require('./agentes.js');
+const destino = require('./destino.js');
 
 const KATARINA_DIR = 'C:\\Users\\User\\Katarina';
 const VAULT = (() => {
@@ -216,7 +217,9 @@ function avisarForaDoCanvas(id, t, aviso) {
     const texto = `⏳ **${nomeDaSessao(t)}** está esperando você há ${Math.round(TELEGRAM_DEPOIS / 60000)} min no Katarina Canvas (sessão \`${codigoDe(id)}\`)${t.aviso.mensagem ? `:\n${t.aviso.mensagem}` : '.'}`
       + (pedido ? `\n\n${pedido}` : '')
       + '\n\nResponda aqui: **permitir**, **permitir sempre**, **negar** ou o que quer dizer à sessão.';
-    if (TESTE) { avisosDeTeste.push({ canal: 'telegram', texto }); return; }
+    if (TESTE) {
+  // Janela coberta deixaria de desenhar: prints e animações falhariam só porque o PC está em uso.
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); avisosDeTeste.push({ canal: 'telegram', texto }); return; }
     try {
       const { telegram } = await katarina();
       await telegram.enviar(texto); // sem configuração, ele mesmo lança dizendo o que falta
@@ -324,7 +327,7 @@ function atualizarSessoes() {
     // Conversa trocada ou encerrada: os subagentes dela não rodam mais. Sem sessão, espera 3 voltas (o arquivo pode ter
     // sido lido no meio de uma gravação).
     t.semSessao = info ? 0 : (t.semSessao || 0) + 1;
-    if (t.semSessao === 3) encerrarAgentes(id, t);
+    if (t.semSessao >= 3) encerrarAgentes(id, t);
     if (info && t.ultimaSessao && t.ultimaSessao !== info.sessionId) { encerrarAgentes(id, t); t.agentes.clear(); }
     if (info) t.ultimaSessao = info.sessionId;
     if (JSON.stringify(antes) !== JSON.stringify(info)) {
@@ -1218,6 +1221,7 @@ async function katarina() {
       vault: await import(pathToFileURL(path.join(KATARINA_DIR, 'lib', 'vault.mjs')).href),
       tarefas: await import(pathToFileURL(path.join(KATARINA_DIR, 'lib', 'tarefas.mjs')).href),
       telegram: await import(pathToFileURL(path.join(KATARINA_DIR, 'lib', 'telegram.mjs')).href),
+      ia: await import(pathToFileURL(path.join(KATARINA_DIR, 'lib', 'ia.mjs')).href),
     };
   }
   return libs;
@@ -1281,6 +1285,7 @@ async function listarProjetos() {
       nota: (principal || notas[0]).caminho,
       notas: notas.map((n) => n.caminho),
       ultimaSessao: pasta ? ultimaSessaoNaPasta(pasta) : null,
+      estado: prop('estado') || null,
       oculto: ocultos.includes(projeto),
       editada: Math.max(...notas.map((n) => n.editada)),
     };
@@ -1466,6 +1471,23 @@ ipcMain.handle('nota:criar', async (_e, titulo) => {
   let rel = `Inbox/${base}`;
   for (let i = 2; vault.existeNota(rel); i++) rel = `Inbox/${base} ${i}`;
   return vault.escreverNota(rel, `# ${base}\n\n`, 'criar');
+});
+
+// Caixa "Fale com a Katarina": sugestão de projeto quando o texto não diz (ver destino.js).
+const ia = { perguntar: async (p) => {
+  if (process.env.KC_TESTE_SEM_CLAUDE) throw new Error('sem IA no teste');
+  return (await katarina()).ia.perguntar(p);
+} };
+ipcMain.handle('destino:sugerir', async (_e, texto) => {
+  let timer;
+  try {
+    const projetos = [{ id: 'geral', nome: 'Geral', estado: 'assuntos que não são de nenhum projeto da lista' }, ...(await listarProjetos()).filter((p) => !p.oculto)];
+    const limite = new Promise((_ok, erro) => { timer = setTimeout(() => erro(new Error('demorou demais')), 25000); });
+    return await Promise.race([destino.sugerir(texto, projetos, (p) => ia.perguntar(p)), limite]);
+  } catch (e) {
+    console.log('[destino]', e.message);
+    return { erro: e.message };
+  } finally { clearTimeout(timer); }
 });
 
 // Busca do Ctrl+K: notas do vault e conversas antigas, num processo à parte (ver buscar.mjs).
@@ -2104,11 +2126,12 @@ async function rodarTeste(pasta) {
   if (process.env.KC_TESTE_SUITE) {
     try {
       await require('./teste-suite.js')(process.env.KC_TESTE_SUITE, {
-        janela, terminais, definirAviso, receberEvento, esperar, print, VAULT, navegadores, avisosDeTeste, anotarArquivo, PASTA_RENDERS, comandoClaude,
+        janela, terminais, definirAviso, receberEvento, esperar, print, VAULT, navegadores, avisosDeTeste, anotarArquivo, PASTA_RENDERS, comandoClaude, ia,
       });
     } catch (e) {
       console.log('[suite] ERRO (a bateria parou):', e.stack || e.message);
     }
+    setTimeout(() => app.exit(0), 8000); // com a tela coberta o Chromium às vezes trava ao fechar
     app.quit();
     return;
   }

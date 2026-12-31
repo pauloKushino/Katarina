@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld('canvas', {
   aoInfoAgente: (fn) => ouvir('agente:info', fn),
   aoEventoAgente: (fn) => ouvir('agente:evento', fn),
   aoStatusAgente: (fn) => ouvir('agente:status', fn),
+  destinoSugerir: (texto) => ipcRenderer.invoke('destino:sugerir', texto),
   agentesListar: () => ipcRenderer.invoke('agentes:listar'),
   agentesAtivos: () => ipcRenderer.invoke('agentes:ativos'),
   aoAgentesAtivos: (fn) => ouvir('agentes:ativos', fn),

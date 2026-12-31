@@ -1472,6 +1472,83 @@ module.exports = async function suite(fase, c) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
+  if (fase === 'falar') {
+    // Caixa "Fale com a Katarina": destino pelo texto, por @, pela lista e pela IA (de mentira aqui), sempre visível antes.
+    const campo = `document.querySelector('.linha-falar textarea')`;
+    const digitar = async (v) => { await js(`(() => { const e = ${campo}; e.focus(); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event('input', { bubbles: true })); })()`); await esperar(250); };
+    const enter = async (ms = 700) => { await js(`${campo}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`); await esperar(ms); };
+    const destino = () => js(`document.querySelector('.destino').textContent`);
+    const resposta = () => js(`document.querySelector('.resposta-falar')?.textContent || ''`);
+    const espaco = () => js(`${visivel}.querySelector('.nome-espaco').textContent`);
+    const conversas = () => [...terminais.values()].length;
+    const ultima = () => [...terminais.values()].pop();
+    await abrirProjeto('Geral');
+    await esperar(1500);
+    const n0 = conversas();
+
+    // Texto que diz o projeto
+    await digitar('arruma o carrossel do garimpatech');
+    checar('reconhece o projeto citado, antes de enviar', (await destino()) === 'GarimpaTech' && conversas() === n0, await destino());
+    await digitar('Katarina, me ajuda com uma receita');
+    checar('"Katarina" sozinha é ela, não o projeto', (await destino()) === 'Automático', await destino());
+    await digitar('no Katarina Canvas o botão sumiu');
+    checar('nome mais longo ganha', (await destino()) === 'Katarina Canvas', await destino());
+    await digitar('compara o garimpatech com o n8n');
+    checar('dois projetos citados: não escolhe', (await destino()) === 'Automático', await destino());
+    await enter();
+    const duvida = await resposta();
+    checar('e pergunta qual, sem abrir nada', duvida.includes('De qual projeto é?') && duvida.includes('GarimpaTech') && duvida.includes('n8n') && conversas() === n0, duvida);
+    await print('falar-duvida');
+
+    // @ abre a lista; Enter escolhe; o pedido vai inteiro e sem o @
+    await digitar('@garim');
+    checar('@ filtra os projetos', (await js(`document.querySelector('.menu-falar .marcado')?.textContent`)) === 'GarimpaTech');
+    await print('falar-arroba');
+    await enter(300);
+    checar('Enter na lista escolhe e não envia', (await destino()) === 'GarimpaTech' && (await js(`${campo}.value`)) === '' && conversas() === n0);
+    await digitar('faz um teste & responde "ok" com acentuação');
+    await enter(3500);
+    checar('abre a conversa no projeto certo, com o pedido', conversas() > n0 && (await espaco()) === 'GarimpaTech' && [...terminais.values()].some((t) => t.espaco === 'p:GarimpaTech' && t.promptInicial === 'faz um teste & responde "ok" com acentuação'), `${await espaco()} ${JSON.stringify([...terminais.values()].map((t) => t.promptInicial))}`);
+    checar('uma conversa só com o pedido', [...terminais.values()].filter((t) => t.promptInicial?.startsWith('faz um teste')).length === 1);
+    checar('depois de enviar, a caixa volta ao começo', (await js(`${campo}.value`)) === '' && (await destino()) === 'Automático');
+    await digitar('@garimpatech ');
+    checar('@projeto digitado inteiro também vale', (await destino()) === 'GarimpaTech' && (await js(`${campo}.value`)) === '');
+    await js(`document.querySelector('.limpar-destino').click()`);
+
+    // IA: certa vira sugestão a confirmar; em dúvida, pergunta; se falhar, pergunta
+    const pedidos = [];
+    let responde = () => ({});
+    const real = c.ia.perguntar;
+    c.ia.perguntar = async (p) => { pedidos.push(p); return { texto: JSON.stringify(responde(p)) }; };
+    const numero = (p, nome) => Number(p.prompt.match(new RegExp(`^(\\d+)\\. ${nome}(:|$)`, 'm'))[1]);
+    const n1 = conversas();
+    responde = (p) => ({ projeto: numero(p, 'Lives'), certeza: 'alta', outros: [] });
+    await digitar('o chefão travou no tiktok');
+    await enter();
+    checar('IA certa: mostra o destino e espera a confirmação', (await destino()) === 'Lives' && (await resposta()).includes('Parece ser de Lives') && conversas() === n1, await resposta());
+    await print('falar-sugestao');
+    await digitar('o chefão travou no tiktok de novo');
+    checar('mudar o texto desfaz a sugestão', (await destino()) === 'Automático' && (await resposta()) === '');
+    responde = (p) => ({ projeto: numero(p, 'Lives'), certeza: 'baixa', outros: [numero(p, 'n8n')] });
+    await enter();
+    checar('IA em dúvida: pergunta em vez de escolher', (await resposta()).includes('De qual projeto é?') && (await resposta()).includes('n8n') && conversas() === n1, await resposta());
+    c.ia.perguntar = async () => { throw new Error('fora do ar'); };
+    await digitar('arruma aquilo');
+    await enter();
+    checar('IA fora do ar: pergunta e não perde o texto', (await resposta()).includes('Não consegui sugerir') && (await js(`${campo}.value`)) === 'arruma aquilo' && conversas() === n1, await resposta());
+    await clicar('.resposta-falar button', 'Geral');
+    await esperar(2500);
+    checar('escolher na pergunta abre lá', (await espaco()) === 'Geral' && ultima().promptInicial === 'arruma aquilo' && ultima().espaco === 'geral', JSON.stringify(ultima().promptInicial));
+    checar('só o necessário vai para a IA', pedidos.length === 2 && pedidos.every((p) => p.provedor === 'claude' && p.modelo === 'haiku'), `${pedidos.length} chamadas`);
+    c.ia.perguntar = real;
+
+    // Não cobre os blocos nem sai da tela em janela estreita
+    janela.setSize(1100, 760);
+    await esperar(700);
+    checar('cabe na janela estreita, abaixo do canvas', await js(`(() => { const f = document.querySelector('.linha-falar').getBoundingClientRect(); const a = ${visivel}.querySelector('.area').getBoundingClientRect(); const b = document.querySelector('.linha-falar .principal').getBoundingClientRect(); return f.top >= a.bottom && f.bottom <= innerHeight && b.right <= f.right; })()`));
+    await print('falar-estreito');
+  }
+
   const falhas = resultados.filter((r) => !r.ok);
   console.log(`[suite] fase ${fase}: ${resultados.length - falhas.length}/${resultados.length} ok${falhas.length ? ` — falharam: ${falhas.map((f) => f.nome).join('; ')}` : ''}`);
 };

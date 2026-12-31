@@ -29,7 +29,10 @@ function situacao(a) {
   return m >= 2 ? `sem novidade há ${m} min` : 'trabalhando';
 }
 // Só a primeira frase: o resto da descrição é instrução para a IA e fica no title.
-const resumo = (d) => (d.match(/^.+?[.!?](?=\s|$)/)?.[0] || d);
+const resumo = (d) => {
+  const util = d.replace(/^\S+ etapa d[^.:]*[.:]\s*/, ''); // "Primeira etapa da sala de roteiro…": a coluna já diz
+  return (util.match(/^.+?[.!?](?=\s|$)/)?.[0] || util).replace(/^./, (c) => c.toUpperCase());
+};
 
 export function MapaAgentes({ espacos, atual, aoFechar, aoAbrir, aoIr }) {
   const [grupos, setGrupos] = useState(null);

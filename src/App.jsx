@@ -1,6 +1,6 @@
 // Katarina Canvas: barra lateral (projetos e tarefas do vault) + um espaço de trabalho por projeto.
 // O vault é a fonte da verdade: a barra só lê e mostra (e conclui tarefas pela mesma regra da Katarina).
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ReactFlowProvider } from '@xyflow/react';
 import '@fontsource/ibm-plex-sans/400.css';
@@ -18,6 +18,7 @@ import { Espaco, TIPO_ARRASTO_TAREFA } from './espaco.jsx';
 import { Olho } from './olho.jsx';
 import { Renders } from './renders.jsx';
 import { blocosAbertos, pedirAoEspaco } from './base.js';
+import { Falar } from './falar.jsx';
 import { BotaoAgentes, MapaAgentes } from './agentes.jsx';
 
 const GERAL = { id: 'geral', nome: 'Geral', pasta: null, nota: null, tag: null };
@@ -205,7 +206,7 @@ function Paleta({ projetos, aoFechar, aoEscolher }) {
           {buscando && <p className="dica">buscando nas notas e conversas…</p>}
           {!buscando && q.length >= 2 && itens.length === 0 && <p className="dica">nada encontrado</p>}
         </div>
-        <div className="rodape-paleta">↑↓ escolher · Enter abrir · Esc fechar · Ctrl+1…9 projetos · Ctrl+Shift+N nova sessão · Ctrl+Shift+E o que espera você · Ctrl+Shift+B blocos · Ctrl+Shift+L lado a lado</div>
+        <div className="rodape-paleta">↑↓ escolher · Enter abrir · Esc fechar · Ctrl+1…9 projetos · Ctrl+Shift+N nova sessão · Ctrl+Shift+E o que espera você · Ctrl+Shift+B blocos · Ctrl+Shift+L lado a lado · Ctrl+Shift+F falar · Ctrl+Shift+A agentes</div>
       </div>
     </div>
   );
@@ -548,6 +549,7 @@ function App() {
   const [novoProjeto, setNovoProjeto] = useState(false);
   const visiveis = projetos.filter((p) => !p.oculto);
   const ocultos = projetos.filter((p) => p.oculto);
+  const todos = useMemo(() => [GERAL, ...projetos.filter((p) => !p.oculto)], [projetos]);
 
   const infoDe = (id) => {
     if (id === 'geral') return GERAL;
@@ -663,6 +665,7 @@ function App() {
       if (k === 'k' && (e.shiftKey || !noTerminal)) setPaleta(true);
       else if (e.shiftKey && k === 'n') s.acao('nova-sessao');
       else if (e.shiftKey && k === 'e') s.proximaEsperando();
+      else if (e.shiftKey && k === 'f') window.dispatchEvent(new Event('kc:falar'));
       else if (e.shiftKey && k === 'a') setMapa((v) => !v);
       else if (e.shiftKey && k === 'l') s.acao('lado-a-lado');
       else if (e.shiftKey && k === 'b') window.dispatchEvent(new CustomEvent('kc:lista-blocos', { detail: s.ativo }));
@@ -714,7 +717,8 @@ function App() {
       />
       {paleta && <Paleta projetos={visiveis} aoFechar={() => setPaleta(false)} aoEscolher={escolher} />}
       {novoProjeto && <NovoProjeto aoFechar={() => setNovoProjeto(false)} aoCriar={criarProjeto} />}
-      <main className="espacos">
+      <main className="centro">
+      <div className="espacos">
         {abertos.map((id) => {
           const info = infoDe(id);
           if (!info) return null; // projeto ainda carregando (ou nota apagada)
@@ -727,6 +731,8 @@ function App() {
           );
         })}
         {mapa && <MapaAgentes espacos={[GERAL, ...visiveis]} atual={ativo} aoFechar={() => setMapa(false)} aoIr={irPara} aoAbrir={(e, agente) => abrirConversa(e, { titulo: agente, agente })} />}
+      </div>
+      <Falar projetos={todos} aoEnviar={(e, prompt) => abrirConversa(e, { titulo: prompt.replace(/\s+/g, ' ').slice(0, 40), prompt })} />
       </main>
     </div>
     </ModoContexto.Provider>
