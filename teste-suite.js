@@ -1235,17 +1235,26 @@ module.exports = async function suite(fase, c) {
     });
     await esperar(2500);
     const lag = monitorEventLoopDelay({ resolution: 10 });
+    // Tempo de trabalho da página (script, estilo, layout) pelo próprio Chromium: varia menos que os quadros por segundo.
+    janela.webContents.debugger.attach();
+    await janela.webContents.debugger.sendCommand('Performance.enable');
+    const trabalho = async () => Object.fromEntries((await janela.webContents.debugger.sendCommand('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
+    let movimentos = 0;
     const medir = async (nome, seg, durante) => {
+      movimentos = 0;
+      const w0 = await trabalho();
       app.getAppMetrics(); // zera a janela de CPU
       lag.reset(); lag.enable();
       await js(`(() => { window.__q = []; window.__medindo = true; let a = performance.now(); const f = (t) => { window.__q.push(t - a); a = t; if (window.__medindo) requestAnimationFrame(f); }; requestAnimationFrame(f); })()`);
       const fim = Date.now() + seg * 1000;
       if (durante) await durante(fim); else await esperar(seg * 1000);
+      const w1 = await trabalho();
+      const dif = (k) => Math.round((w1[k] - w0[k]) * 1000);
       const q = (await js('window.__medindo = false; window.__q')).slice(1).sort((a, b) => a - b);
       lag.disable();
       const cpu = {};
       for (const m of app.getAppMetrics()) cpu[m.type] = Math.round(((cpu[m.type] || 0) + m.cpu.percentCPUUsage) * 10) / 10;
-      const r = { nome, fps: Math.round(q.length / seg), mediana: Math.round(q[q.length >> 1]), p95: Math.round(q[Math.floor(q.length * 0.95)]), acimaDe50ms: q.filter((x) => x > 50).length, cpuTela: cpu.Tab, cpuGpu: cpu.GPU, cpuMain: cpu.Browser, travaMainMs: Math.round(lag.max / 1e6) };
+      const r = { nome, fps: Math.round((1000 * q.length) / q.reduce((s, x) => s + x, 0)), mediana: Math.round(q[q.length >> 1]), p95: Math.round(q[Math.floor(q.length * 0.95)]), acimaDe50ms: q.filter((x) => x > 50).length, cpuTela: cpu.Tab, cpuGpu: cpu.GPU, cpuMain: cpu.Browser, travaMainMs: Math.round(lag.max / 1e6), trabalhoMs: dif('TaskDuration'), scriptMs: dif('ScriptDuration'), estiloMs: dif('RecalcStyleDuration'), layoutMs: dif('LayoutDuration'), ...(movimentos && { msPorMovimento: Math.round((100 * dif('TaskDuration')) / movimentos) / 100 }) };
       console.log('[perf]', JSON.stringify(r));
       return r;
     };
@@ -1253,7 +1262,7 @@ module.exports = async function suite(fase, c) {
     const mouse = (type, x, y) => janela.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1, ...(type === 'mouseMove' ? { modifiers: ['leftButtonDown'] } : {}) });
     const arrastar = (x, y) => async (fim) => {
       mouse('mouseDown', x, y);
-      for (let i = 0; Date.now() < fim; i++) { mouse('mouseMove', x + Math.round(60 * Math.sin(i / 12)), y + Math.round(40 * Math.sin(i / 9))); await esperar(16); }
+      for (let i = 0; Date.now() < fim; i++) { mouse('mouseMove', x + Math.round(60 * Math.sin(i / 12)), y + Math.round(40 * Math.sin(i / 9))); movimentos++; await esperar(16); }
       mouse('mouseUp', x, y);
     };
     const r = [await medir('parado', 6)];
