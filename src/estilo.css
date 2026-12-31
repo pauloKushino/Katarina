@@ -601,7 +601,9 @@ button.abrir-agente { cursor: pointer; } button.abrir-agente:hover { background:
 .item-projeto { flex-wrap: nowrap; height: 32px; padding: 0 10px; border-radius: var(--raio); margin-bottom: 1px; } .linha-projeto .item-projeto { padding-right: 10px; }
 .item-projeto .nome { font-weight: 500; } .item-projeto.ativo .nome { font-weight: 600; } .item-projeto.ativo { background: var(--color-accent-muted); } .item-projeto:hover:not(.ativo) { background: var(--color-background-muted); }
 .item-projeto .meta { width: auto; flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; } .item-projeto.aberto:not(.ativo) .nome::after { width: 5px; height: 5px; }
-.caixa-menu-projeto { top: 3px; right: 4px; } .menu-projeto { opacity: 0; background: var(--color-background-muted); } .linha-projeto:is(:hover, :focus-within) .item-projeto:not(:only-child) .meta { visibility: hidden; }
+/* O menu ocupa a largura da linha do projeto: cabe na barra lateral seja qual for a largura dela. */
+.caixa-menu-projeto { position: static; } .opcoes-projeto { top: calc(100% + 2px); left: 0; right: 0; width: auto; } .opcoes-projeto button small { white-space: normal; line-height: 1.35; }
+.menu-projeto { position: absolute; top: 3px; right: 4px; opacity: 0; background: var(--color-background-muted); } .linha-projeto:is(:hover, :focus-within) .item-projeto:not(:only-child) .meta { visibility: hidden; }
 .botao-novo-projeto { justify-content: flex-start; gap: 8px; height: 32px; margin: 6px 0 0; padding: 0 10px; border: 0; border-radius: var(--raio); }
 .renders { padding: 12px 12px 14px; border-color: var(--linha); } .linha-render .nome { font-weight: 500; } .trilho-render { height: 4px; } .render .meta { font-size: 11.5px; }
 

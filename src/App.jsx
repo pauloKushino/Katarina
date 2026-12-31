@@ -389,6 +389,7 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
   const [menu, setMenu] = useState(null);
   useEffect(() => {
     if (!menu) return undefined;
+    document.querySelector('.opcoes-projeto')?.scrollIntoView({ block: 'nearest' }); // projeto no fim da lista
     const fora = (e) => { if (!e.target.closest('.caixa-menu-projeto')) setMenu(null); };
     const esc = (e) => { if (e.key === 'Escape') setMenu(null); };
     document.addEventListener('mousedown', fora);

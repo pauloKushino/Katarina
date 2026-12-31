@@ -950,6 +950,22 @@ module.exports = async function suite(fase, c) {
     await esperar(300);
     const opcoesAberto = await js(`[...(${linha}?.querySelectorAll('.opcoes-projeto button') || [])].map((b) => b.firstChild.textContent)`);
     checar('menu ☰ de projeto aberto: com "Fechar projeto"', JSON.stringify(opcoesAberto) === JSON.stringify(['Fechar projeto', 'Abrir nota no Obsidian', 'Remover do canvas']), JSON.stringify(opcoesAberto));
+    // Inteiro dentro da barra lateral, em janela larga e estreita, e com o projeto no fim da lista.
+    const cabeNaBarra = () => js(`(() => { const m = document.querySelector('.opcoes-projeto')?.getBoundingClientRect(); const l = document.querySelector('.conteudo-lateral').getBoundingClientRect(); return JSON.stringify(m ? { ok: m.left >= l.left && m.right <= l.right && m.top >= l.top - 1 && m.bottom <= l.bottom + 1 && m.width > 180, menu: [m.left, m.right, m.top, m.bottom].map(Math.round), barra: [l.left, l.right, l.top, l.bottom].map(Math.round) } : { ok: false }); })()`);
+    const tamanhoAntes = janela.getSize();
+    for (const [w, h] of [[1920, 1040], [1100, 760], [1100, 420]]) {
+      janela.setSize(w, h);
+      await esperar(500);
+      await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await esperar(200);
+      await js(`${linha}?.querySelector('.menu-projeto')?.click()`);
+      await esperar(300);
+      const caixa = JSON.parse(await cabeNaBarra());
+      checar(`menu do projeto inteiro dentro da barra lateral (${w}x${h})`, caixa.ok, JSON.stringify(caixa));
+      if (h === 1040) await print('projetos-menu-largo');
+    }
+    janela.setSize(...tamanhoAntes);
+    await esperar(400);
     await print('projetos-menu');
     await js(`document.querySelector('.area')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
     await esperar(300);
