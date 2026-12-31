@@ -110,7 +110,7 @@ function BlocoTerminal({ id, data, selected }) {
     term.onData((d) => api.escrever(id, d));
     api.criarTerminal({
       id, espaco, cwd: data.cwd, cols: term.cols, rows: term.rows,
-      comando: data.comando, promptInicial: data.promptInicial, retomar: data.retomar,
+      comando: data.comando, promptInicial: data.promptInicial, retomar: data.retomar, agente: data.agente,
     });
 
     const obs = new ResizeObserver(() => {
@@ -210,7 +210,7 @@ function BlocoAgente({ id, data, selected }) {
       <div className="cabecalho">
         <span className={`ponto ${data.status}`} />
         <strong>{data.tipo}</strong>
-        <span className="sub direita">{data.status === 'concluido' ? 'concluído' : 'rodando'}</span>
+        <span className="sub direita">{{ concluido: 'concluído', encerrado: 'sessão encerrada' }[data.status] || 'rodando'}</span>
         <BotoesBloco id={id} preso={data.preso} />
         <button className="fechar nodrag" title="Tirar do canvas" onClick={() => deleteElements({ nodes: [{ id }] })}>×</button>
       </div>
@@ -686,7 +686,7 @@ export function noTerminal(titulo, cwd, posicao, extra = {}) {
     data: {
       // comando: 'claude' (sessão da Katarina) ou o de um app de terminal ('' = só o PowerShell, 'cmd.exe'…)
       titulo, cwd, comando: extra.comando ?? 'claude', sessao: null, encerrado: false,
-      promptInicial: extra.promptInicial, semFoco: extra.semFoco, retomar: extra.retomar,
+      promptInicial: extra.promptInicial, semFoco: extra.semFoco, retomar: extra.retomar, agente: extra.agente,
     },
   };
 }

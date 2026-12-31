@@ -27,7 +27,7 @@ export function descreverBlocos(nos) {
     if (n.type === 'terminal') {
       if (d.comando !== 'claude') b.tipo = 'terminal';
       b.titulo = d.titulo;
-      b.sub = nomeDe(d.cwd);
+      b.sub = d.agente && d.agente !== d.titulo ? d.agente : nomeDe(d.cwd);
       b.estado = d.encerrado ? 'encerrada' : d.aviso?.tipo === 'permissao' ? 'precisa de você' : d.aviso ? 'sua vez' : d.sessao?.status === 'busy' ? 'trabalhando' : '';
     } else if (n.type === 'agente') { b.titulo = d.tipo; b.sub = d.titulo; b.estado = d.status === 'rodando' ? 'trabalhando' : ''; }
     else if (n.type === 'nota') b.titulo = nomeDe(d.caminho).replace(/\.md$/, '');

@@ -9,5 +9,12 @@ export const novoId = (prefixo = 't') => `${prefixo}${Date.now().toString(36)}${
 // quando um dos dois abre, e assim nada redesenha a cada mudança.
 export const blocosAbertos = new Map();
 
+// Pedido para um espaço (abrir sessão, focar bloco…). Se ele ainda está montando, espera e recebe ao ficar pronto.
+export const pedidosGuardados = new Map();
+export function pedirAoEspaco(espaco, acao) {
+  if (blocosAbertos.has(espaco)) window.dispatchEvent(new CustomEvent('kc:acao', { detail: { espaco, ...acao } }));
+  else pedidosGuardados.set(espaco, [...(pedidosGuardados.get(espaco) || []), acao]);
+}
+
 // focarNo(id), fixarNo(id), focado, enviar(sessao, texto), mostrar(caminho, sessao), irNo(id) e o que espera o usuário neste espaço.
 export const AcoesContexto = createContext({ pendencias: [], trabalhando: 0 });

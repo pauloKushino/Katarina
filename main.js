@@ -9,6 +9,7 @@ const pty = require('@lydell/node-pty');
 const conversa = require('./conversa.js');
 const midia = require('./midia.js');
 const renders = require('./renders.js');
+const agentes = require('./agentes.js');
 
 const KATARINA_DIR = 'C:\\Users\\User\\Katarina';
 const VAULT = (() => {
@@ -18,6 +19,7 @@ const VAULT = (() => {
 const CLAUDE_DIR = path.join(os.homedir(), '.claude');
 const SESSOES_DIR = path.join(CLAUDE_DIR, 'sessions');
 const PROJETOS_DIR = path.join(CLAUDE_DIR, 'projects');
+const AGENTES_DIR = path.join(CLAUDE_DIR, 'agents');
 // O modo de teste (KC_TESTE) roda isolado: outras portas, outro perfil do Chrome e outro arquivo de API,
 // para poder testar com o canvas do usuário aberto.
 const TESTE = Boolean(process.env.KC_TESTE);
@@ -61,11 +63,11 @@ function ambienteLimpo(espaco) {
 
 // ---------- Terminais ----------
 
-ipcMain.handle('pty:criar', (_e, { id, espaco, cwd, cols, rows, comando, promptInicial, retomar }) => {
+ipcMain.handle('pty:criar', (_e, { id, espaco, cwd, cols, rows, comando, promptInicial, retomar, agente }) => {
   if (terminais.has(id)) return terminais.get(id).proc.pid;
   const args = ['-NoLogo', '-NoExit'];
   // KC_TESTE_SEM_CLAUDE: testes da interface com terminais só de PowerShell (sem gastar sessões).
-  if (comando === 'claude') comando = process.env.KC_TESTE_SEM_CLAUDE ? null : comandoClaude(cwd, retomar);
+  if (comando === 'claude') comando = process.env.KC_TESTE_SEM_CLAUDE ? null : comandoClaude(cwd, retomar, agente);
   if (comando) args.push('-Command', comando);
   const proc = pty.spawn('powershell.exe', args, {
     name: 'xterm-256color',
@@ -75,12 +77,13 @@ ipcMain.handle('pty:criar', (_e, { id, espaco, cwd, cols, rows, comando, promptI
     env: ambienteLimpo(espaco),
   });
   // promptInicial: digitado no claude assim que a sessão dele aparecer (ver atualizarSessoes).
-  const t = { proc, espaco, criadoEm: Date.now(), sessao: null, pastaSessao: null, agentes: new Map(), promptInicial };
+  const t = { proc, espaco, criadoEm: Date.now(), sessao: null, pastaSessao: null, agentes: new Map(), promptInicial, agente };
   terminais.set(id, t);
   proc.onData((d) => enviar('pty:dados', id, d));
   proc.onExit(() => {
     if (terminais.get(id) !== t) return; // já foi fechado pelo canvas (pty:matar)
     terminais.delete(id);
+    encerrarAgentes(id, t);
     if (t.aviso) enviar('sessao:aviso', id, null); // não deixa o selo "esperando" preso
     enviar('pty:fim', id);
   });
@@ -139,8 +142,10 @@ function escreverArquivoHooks() {
 // Em outra pasta (projeto), leva junto: instruções, ferramentas (MCP), hooks e permissões dela.
 // retomar: sessionId da conversa que o terminal tinha antes de o canvas fechar. Só retoma se a conversa ainda
 // existir (o claude sairia com erro); o id é conferido no formato para não virar parte do comando.
-function comandoClaude(cwd, retomar) {
+// agente: a conversa é direto com ele (só nomes que existem em ~/.claude/agents).
+function comandoClaude(cwd, retomar, agente) {
   const partes = ['claude'];
+  if (agente && agentes.existe(AGENTES_DIR, agente)) partes.push(`--agent ${agente}`);
   if (/^[0-9a-f-]{36}$/i.test(retomar || '') && fs.existsSync(`${acharPastaSessao(retomar)}.jsonl`)) partes.push(`--resume ${retomar}`);
   const naPastaDela = cwd && path.resolve(cwd).toLowerCase() === path.resolve(KATARINA_DIR).toLowerCase();
   if (naPastaDela) return [...partes, `--settings '${arquivoHooks()}'`].join(' ');
@@ -297,6 +302,10 @@ async function mapearDonos(pids) {
   }
 }
 
+function encerrarAgentes(id, t) {
+  for (const ag of t.agentes.values()) if (ag.status === 'rodando') { ag.status = 'encerrado'; enviar('agente:status', id, ag.id, 'encerrado'); }
+}
+
 function atualizarSessoes() {
   const abertas = listarSessoesAbertas();
   // Esquece processos que já fecharam (o Windows reaproveita pids).
@@ -312,11 +321,19 @@ function atualizarSessoes() {
     const s = minhas[0] || null;
     const antes = t.sessao;
     const info = s ? { sessionId: s.sessionId, nome: s.name, status: s.status, cwd: s.cwd } : null;
+    // Conversa trocada ou encerrada: os subagentes dela não rodam mais. Sem sessão, espera 3 voltas (o arquivo pode ter
+    // sido lido no meio de uma gravação).
+    t.semSessao = info ? 0 : (t.semSessao || 0) + 1;
+    if (t.semSessao === 3) encerrarAgentes(id, t);
+    if (info && t.ultimaSessao && t.ultimaSessao !== info.sessionId) { encerrarAgentes(id, t); t.agentes.clear(); }
+    if (info) t.ultimaSessao = info.sessionId;
     if (JSON.stringify(antes) !== JSON.stringify(info)) {
       const mesma = antes && info && antes.sessionId === info.sessionId;
       if (mesma && antes.status === 'busy' && info.status === 'idle' && t.aviso?.tipo !== 'permissao') definirAviso(id, { tipo: 'vez' });
       if (info?.status === 'busy' && t.aviso?.tipo === 'vez') definirAviso(id, null);
-      if (!antes || !info || antes.sessionId !== info.sessionId) t.pastaSessao = null;
+      if (!antes || !info || antes.sessionId !== info.sessionId) {
+        t.pastaSessao = null;
+      }
       t.sessao = info;
       enviar('sessao:status', id, info);
       if (info && t.promptInicial) digitarPromptInicial(t);
@@ -495,12 +512,44 @@ function processarLinha(idTerm, ag, linha) {
     ag.terminou = !usouFerramenta && msg.stop_reason === 'end_turn';
   } else if (r.type === 'user' && Array.isArray(msg.content)) {
     // resultado de ferramenta: o agente continua trabalhando
-    ag.terminou = false;
+    ag.terminou = msg.content.some((c) => c.type === 'text' && /^\[Request interrupted/.test(c.text || ''));
     for (const c of msg.content) {
       if (c.type === 'tool_result' && c.is_error) enviar('agente:evento', idTerm, ag.id, { tipo: 'erro', texto: 'ferramenta falhou' });
     }
   }
 }
+
+// O Claude Code marca "finished" no .meta.json quando o subagente acaba. Se a transcrição andou depois disso, ele foi
+// retomado e a marca é velha.
+function acabou(arquivoMeta, mtime) {
+  if (!lerJson(arquivoMeta)?.finished) return false;
+  try { return fs.statSync(arquivoMeta).mtimeMs >= mtime - 2000; } catch { return false; }
+}
+
+// Para o mapa: subagentes rodando e conversas abertas direto com um agente, só das sessões vivas.
+function agentesAtivos() {
+  const lista = [];
+  for (const [no, t] of terminais) {
+    if (!t.sessao) continue;
+    const espaco = t.espaco || 'geral';
+    if (t.agente) lista.push({ id: no, tipo: t.agente, no, espaco, trabalhando: t.sessao.status === 'busy' });
+    for (const ag of t.agentes.values()) {
+      if (ag.status === 'rodando') lista.push({ id: `${no}:${ag.id}`, tipo: ag.tipo, titulo: ag.titulo, no: `ag:${no}:${ag.id}`, espaco, trabalhando: true, ultimo: ag.ultimo });
+    }
+  }
+  return lista;
+}
+let ativosAntes = '[]';
+function avisarAtivos() {
+  const lista = agentesAtivos();
+  // A hora da última novidade muda a cada segundo: para avisar a tela basta o minuto.
+  const agora = JSON.stringify(lista.map((a) => ({ ...a, ultimo: a.ultimo && Math.floor(a.ultimo / 60000) })));
+  if (agora === ativosAntes) return;
+  ativosAntes = agora;
+  enviar('agentes:ativos', lista);
+}
+ipcMain.handle('agentes:listar', () => agentes.listar(AGENTES_DIR));
+ipcMain.handle('agentes:ativos', () => agentesAtivos());
 
 function atualizarAgentes() {
   for (const [idTerm, t] of terminais) {
@@ -539,7 +588,8 @@ function atualizarAgentes() {
       let mtime = 0;
       try { mtime = fs.statSync(ag.arquivo).mtimeMs; } catch {}
       const parado = Date.now() - mtime > 4000;
-      const status = (ag.entregou || ag.terminou) && parado ? 'concluido' : 'rodando';
+      ag.ultimo = mtime;
+      const status = parado && (ag.entregou || ag.terminou || acabou(path.join(pastaSub, `agent-${id}.meta.json`), mtime)) ? 'concluido' : 'rodando';
       if (status !== ag.status) {
         ag.status = status;
         enviar('agente:status', idTerm, id, status);
@@ -2054,7 +2104,7 @@ async function rodarTeste(pasta) {
   if (process.env.KC_TESTE_SUITE) {
     try {
       await require('./teste-suite.js')(process.env.KC_TESTE_SUITE, {
-        janela, terminais, definirAviso, receberEvento, esperar, print, VAULT, navegadores, avisosDeTeste, anotarArquivo, PASTA_RENDERS,
+        janela, terminais, definirAviso, receberEvento, esperar, print, VAULT, navegadores, avisosDeTeste, anotarArquivo, PASTA_RENDERS, comandoClaude,
       });
     } catch (e) {
       console.log('[suite] ERRO (a bateria parou):', e.stack || e.message);
@@ -2118,7 +2168,7 @@ app.whenReady().then(() => {
   criarJanela();
   renders.vigiar(PASTA_RENDERS, (lista) => enviar('renders:mudou', lista));
   setInterval(atualizarSessoes, 1500);
-  setInterval(atualizarAgentes, 1000);
+  setInterval(() => { atualizarAgentes(); avisarAtivos(); }, 1000);
   setInterval(hibernarOciosos, Math.min(60000, HIBERNAR_DEPOIS));
   if (process.env.KC_TESTE) janela.webContents.once('did-finish-load', () => rodarTeste(process.env.KC_TESTE));
 });

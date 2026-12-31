@@ -82,6 +82,9 @@ contextBridge.exposeInMainWorld('canvas', {
   aoInfoAgente: (fn) => ouvir('agente:info', fn),
   aoEventoAgente: (fn) => ouvir('agente:evento', fn),
   aoStatusAgente: (fn) => ouvir('agente:status', fn),
+  agentesListar: () => ipcRenderer.invoke('agentes:listar'),
+  agentesAtivos: () => ipcRenderer.invoke('agentes:ativos'),
+  aoAgentesAtivos: (fn) => ouvir('agentes:ativos', fn),
 
   // Navegador: cada espaço tem o seu (o primeiro argumento é sempre o espaço); os avisos chegam com o espaço.
   aoUsoNavegador: (fn) => ouvir('navegador:uso', fn),

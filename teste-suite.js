@@ -1400,6 +1400,78 @@ module.exports = async function suite(fase, c) {
     checar('ir para um bloco fora da fila desempilha', !(await js(`Boolean(${visivel}.querySelector('.na-pilha'))`)) && (await js(`getComputedStyle(${no('nnav1')}).visibility`)) === 'visible');
   }
 
+  if (fase === 'agentes') {
+    // Mapa dos agentes: lista real de ~/.claude/agents e estado vindo de uma sessão de mentira (transcrições temporárias).
+    const pastaAgentes = path.join(require('os').homedir(), '.claude', 'agents');
+    const arquivos = fs.readdirSync(pastaAgentes).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, ''));
+    await abrirProjeto('Geral');
+    await esperar(1500);
+    const [idT] = await terminaisVisiveis();
+    const t = terminais.get(idT);
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'kc-teste-ag-'));
+    const base = path.join(dir, '00000000-0000-4000-8000-0000000000aa');
+    fs.mkdirSync(path.join(base, 'subagents'), { recursive: true });
+    fs.writeFileSync(`${base}.jsonl`, '');
+    t.simulada = true;
+    t.pastaSessao = base;
+    t.sessao = { sessionId: path.basename(base), nome: 'teste', status: 'idle', cwd: dir };
+    t.ultimaSessao = t.sessao.sessionId;
+    janela.webContents.send('sessao:status', idT, t.sessao);
+    const sub = (id) => path.join(base, 'subagents', `agent-${id}`);
+    const linha = (id, o) => fs.appendFileSync(`${sub(id)}.jsonl`, `${JSON.stringify(o)}\n`);
+    const nascer = (id, tipo) => {
+      fs.writeFileSync(`${sub(id)}.meta.json`, JSON.stringify({ agentType: tipo, spawnDepth: 1 }));
+      linha(id, { type: 'user', message: { content: `tarefa do ${tipo}` } });
+      linha(id, { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'x' } }] } });
+    };
+    const botao = () => js(`document.querySelector('.botao-agentes').textContent.trim()`);
+    const trabalhando = () => js(`[...document.querySelectorAll('.agente-mapa.ativo strong')].map((e) => e.textContent).sort().join()`);
+
+    checar('sem ninguém rodando, o botão não conta nada', (await botao()) === 'Agentes', await botao());
+    await clicar('.botao-agentes', 'Agentes');
+    await esperar(600);
+    const mapa = await js(`[...document.querySelectorAll('.area-agentes')].map((a) => [a.querySelector('h3').firstChild.textContent.trim(), [...a.querySelectorAll('.agente-mapa strong')].map((e) => e.textContent)])`);
+    checar('todos os agentes do disco aparecem uma vez', JSON.stringify(mapa.flatMap(([, l]) => l).sort()) === JSON.stringify(arquivos.sort()), `${mapa.flatMap(([, l]) => l).length} de ${arquivos.length}`);
+    checar('agrupados por área', mapa.length >= 5 && mapa.find(([a]) => a === 'Animação')?.[1].includes('animador-2d') && mapa.find(([a]) => a === 'Marketing')?.[1].includes('copywriter'), mapa.map(([a, l]) => `${a}:${l.length}`).join(' '));
+    checar('ninguém aparece trabalhando à toa', (await trabalhando()) === '' && (await js(`document.querySelector('.conta-agentes').textContent`)).includes('nenhum trabalhando'));
+    await print('agentes-livres');
+
+    nascer('a1', 'copywriter');
+    nascer('a2', 'pesquisador');
+    nascer('a3', 'Explore');
+    await esperar(2500);
+    checar('quem começa a rodar aparece trabalhando', (await trabalhando()) === 'Explore,copywriter,pesquisador', await trabalhando());
+    checar('o botão da lateral conta', (await botao()).includes('3 trabalhando'), await botao());
+    await print('agentes-trabalhando');
+    await esperar(4500); // 4 s sem novidade não é fim: pode ser um comando demorado
+    checar('calado não é terminado', (await trabalhando()) === 'Explore,copywriter,pesquisador', await trabalhando());
+    fs.writeFileSync(`${sub('a1')}.meta.json`, JSON.stringify({ agentType: 'copywriter', finished: true }));
+    linha('a2', { type: 'user', message: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
+    await esperar(6500);
+    checar('terminado e interrompido saem', (await trabalhando()) === 'Explore', await trabalhando());
+    await clicar('.presenca', 'trabalhando');
+    await esperar(1200);
+    checar('clicar em quem trabalha leva ao bloco dele', !(await js(`Boolean(document.querySelector('.mapa-agentes'))`)) && await js(`(() => { const r = document.querySelector('.react-flow__node[data-id="ag:${idT}:a3"]').getBoundingClientRect(); return r.left > 200 && r.right <= innerWidth && r.top > 0 && r.bottom <= innerHeight; })()`));
+    t.simulada = false; // a sessão some: o subagente dela não pode continuar "rodando"
+    await esperar(6500);
+    checar('sessão encerrada: ninguém trabalhando', (await botao()) === 'Agentes', await botao());
+    checar('e o bloco dele diz isso', (await js(`document.querySelector('.react-flow__node[data-id="ag:${idT}:a3"] .cabecalho .sub').textContent`)) === 'sessão encerrada');
+
+    // Abrir conversa com um agente, em outro projeto que ainda não estava aberto
+    await clicar('.botao-agentes', 'Agentes');
+    await esperar(500);
+    await js(`(() => { const s = document.querySelector('.mapa-agentes select'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, 'p:GarimpaTech'); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await clicar('.abrir-agente', 'revisor');
+    await esperar(3500);
+    const novo = [...terminais.values()].filter((x) => x.agente === 'revisor');
+    checar('clicar abre uma conversa com o agente no projeto escolhido', novo.length === 1 && novo[0].espaco === 'p:GarimpaTech' && (await js(`${visivel}.querySelector('.nome-espaco').textContent`)) === 'GarimpaTech', JSON.stringify(novo.map((x) => x.espaco)));
+    const salvo = (await js('window.canvas.espacosLer()')).espacos['p:GarimpaTech'].nos.find((n) => n.agente);
+    checar('o layout lembra o agente', salvo?.agente === 'revisor' && salvo.titulo === 'revisor');
+    checar('comando do claude com o agente', / --agent revisor( |$)/.test(c.comandoClaude('C:\\Users\\User\\Katarina', null, 'revisor')), c.comandoClaude('C:\\Users\\User\\Katarina', null, 'revisor').slice(0, 80));
+    checar('nome inventado ou perigoso não entra no comando', !['nao-existe', 'revisor; calc', '../x'].some((n) => c.comandoClaude('C:\\', null, n).includes('--agent')));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
   const falhas = resultados.filter((r) => !r.ok);
   console.log(`[suite] fase ${fase}: ${resultados.length - falhas.length}/${resultados.length} ok${falhas.length ? ` — falharam: ${falhas.map((f) => f.nome).join('; ')}` : ''}`);
 };

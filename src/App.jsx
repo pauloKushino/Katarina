@@ -17,7 +17,8 @@ import { api, LARGURA_TERM, ALTURA_TERM, formatarCusto, ModoContexto } from './b
 import { Espaco, TIPO_ARRASTO_TAREFA } from './espaco.jsx';
 import { Olho } from './olho.jsx';
 import { Renders } from './renders.jsx';
-import { blocosAbertos } from './base.js';
+import { blocosAbertos, pedirAoEspaco } from './base.js';
+import { BotaoAgentes, MapaAgentes } from './agentes.jsx';
 
 const GERAL = { id: 'geral', nome: 'Geral', pasta: null, nota: null, tag: null };
 
@@ -370,7 +371,7 @@ function PainelCusto({ projetos, aoAbrir }) {
   );
 }
 
-function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoPorEspaco, totalEsperando, custoPorEspaco, servicos, aoAbrir, aoFechar, aoBuscar, aoNovo, aoRemover, aoRestaurar, aoAcao, estado }) {
+function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoPorEspaco, totalEsperando, custoPorEspaco, servicos, aoAbrir, aoFechar, aoBuscar, aoNovo, aoRemover, aoRestaurar, aoAcao, estado, mapa, aoMapa }) {
   const [aba, setAba] = useState('projetos');
   const [tarefas, setTarefas] = useState(null);
   const [soDoProjeto, setSoDoProjeto] = useState(true);
@@ -454,6 +455,7 @@ function BarraLateral({ projetos, ocultos, ativo, abertos, infoAtivo, esperandoP
         {totalEsperando > 0 && <span className="selo-espera grande" title="Conversas e vídeos esperando você (Ctrl+Shift+E vai até eles)">{totalEsperando} esperando</span>}
       </div>
       <button className="botao-busca" onClick={aoBuscar}>⌕ Buscar <kbd>Ctrl+K</kbd></button>
+      <BotaoAgentes aberto={mapa} aoClicar={aoMapa} />
       <div className="abas-lateral">
         <button className={aba === 'projetos' ? 'ativa' : ''} onClick={() => setAba('projetos')}>Projetos</button>
         <button className={aba === 'tarefas' ? 'ativa' : ''} onClick={() => setAba('tarefas')}>Tarefas</button>
@@ -556,6 +558,7 @@ function App() {
   };
 
   const abrir = async (p) => {
+    setMapa(false);
     if (p.id === ativo) return;
     // Espaço que não está montado (nunca aberto nesta vez, ou fechado pelo ×): lê o layout mais recente.
     if (!abertos.includes(p.id)) setSalvos(await api.espacosLer());
@@ -612,9 +615,17 @@ function App() {
   // Leva a tela até uma sessão: abre o espaço dela (se preciso), centraliza o bloco e dá o foco ao terminal.
   const irPara = async (idEspaco, idTerm) => {
     const mudar = idEspaco !== ativo;
+    setMapa(false);
     if (mudar) await abrir(infoDe(idEspaco) || { id: idEspaco });
-    setTimeout(() => window.dispatchEvent(new CustomEvent('kc:acao', { detail: { espaco: idEspaco, tipo: 'focar', no: idTerm } })), mudar ? 700 : 0);
+    setTimeout(() => pedirAoEspaco(idEspaco, { tipo: 'focar', no: idTerm }), mudar ? 700 : 0);
   };
+  // Abre uma conversa em qualquer projeto (mapa dos agentes), trocando para ele se preciso.
+  const abrirConversa = async (idEspaco, dados) => {
+    setMapa(false);
+    if (idEspaco !== ativo) await abrir(infoDe(idEspaco) || { id: idEspaco });
+    setTimeout(() => pedirAoEspaco(idEspaco, { tipo: 'sessao', ...dados }), 60);
+  };
+  const [mapa, setMapa] = useState(false);
   const acao = (tipo, extra = {}) => window.dispatchEvent(new CustomEvent('kc:acao', { detail: { espaco: ativo, tipo, ...extra } }));
 
   // Ctrl+Shift+E: próxima sessão esperando ("precisa de você" primeiro, depois "sua vez"), em rodízio.
@@ -652,6 +663,7 @@ function App() {
       if (k === 'k' && (e.shiftKey || !noTerminal)) setPaleta(true);
       else if (e.shiftKey && k === 'n') s.acao('nova-sessao');
       else if (e.shiftKey && k === 'e') s.proximaEsperando();
+      else if (e.shiftKey && k === 'a') setMapa((v) => !v);
       else if (e.shiftKey && k === 'l') s.acao('lado-a-lado');
       else if (e.shiftKey && k === 'b') window.dispatchEvent(new CustomEvent('kc:lista-blocos', { detail: s.ativo }));
       else if (!e.shiftKey && /^[1-9]$/.test(e.key) && [GERAL, ...s.projetos][Number(e.key) - 1]) s.abrir([GERAL, ...s.projetos][Number(e.key) - 1]);
@@ -697,6 +709,8 @@ function App() {
         aoRestaurar={restaurar}
         aoAcao={acao}
         estado={totalEsperando ? 'espera' : alguemTrabalha ? 'trabalhando' : 'livre'}
+        mapa={mapa}
+        aoMapa={() => setMapa(!mapa)}
       />
       {paleta && <Paleta projetos={visiveis} aoFechar={() => setPaleta(false)} aoEscolher={escolher} />}
       {novoProjeto && <NovoProjeto aoFechar={() => setNovoProjeto(false)} aoCriar={criarProjeto} />}
@@ -712,6 +726,7 @@ function App() {
             </div>
           );
         })}
+        {mapa && <MapaAgentes espacos={[GERAL, ...visiveis]} atual={ativo} aoFechar={() => setMapa(false)} aoIr={irPara} aoAbrir={(e, agente) => abrirConversa(e, { titulo: agente, agente })} />}
       </main>
     </div>
     </ModoContexto.Provider>

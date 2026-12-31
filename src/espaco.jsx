@@ -7,7 +7,7 @@ import {
   api, tiposDeNo, noTerminal, noNota, noTarefa, noGit, NO_NAVEGADOR, EspacoContexto, ModoContexto,
   PASTA_PADRAO, ALTURA_TERM, LARGURA_TERM, LARGURA_AG, ALTURA_AG,
 } from './blocos.jsx';
-import { AcoesContexto, blocosAbertos } from './base.js';
+import { AcoesContexto, blocosAbertos, pedidosGuardados } from './base.js';
 import { arrumar } from './arrumar.js';
 import { receberMidia, tamanhoMidia } from './midia.jsx';
 import { NO_OLHO } from './olho.jsx';
@@ -28,7 +28,7 @@ function salvarLayout(nos, arestas, visao, pilha) {
   for (const n of nos) {
     // sessionId: ao reabrir, o terminal retoma a mesma conversa (claude --resume).
     if (n.type === 'terminal') {
-      salvos.push({ ...caixa(n), titulo: n.data.titulo, cwd: n.data.cwd, comando: n.data.comando, sessionId: n.data.sessao?.sessionId || n.data.retomar });
+      salvos.push({ ...caixa(n), titulo: n.data.titulo, cwd: n.data.cwd, comando: n.data.comando, agente: n.data.agente, sessionId: n.data.sessao?.sessionId || n.data.retomar });
     }
     else if (n.type === 'nota') salvos.push({ ...caixa(n), caminho: n.data.caminho });
     else if (n.type === 'tarefa') salvos.push({ ...caixa(n), tarefa: n.data });
@@ -58,7 +58,7 @@ function restaurarNo(s) {
     if (s.type === 'terminal') {
       // Terminal de app (PowerShell, CMD…) reabre com o mesmo comando; só a sessão do claude retoma a conversa.
       const claude = (s.comando ?? 'claude') === 'claude';
-      return noTerminal(s.titulo, s.cwd, pos, { ...extra, comando: s.comando, retomar: claude ? s.sessionId : undefined });
+      return noTerminal(s.titulo, s.cwd, pos, { ...extra, comando: s.comando, agente: s.agente, retomar: claude ? s.sessionId : undefined });
     }
     if (s.type === 'nota') return noNota(s.caminho, pos, extra);
     if (s.type === 'tarefa') return noTarefa(s.tarefa, pos, extra);
@@ -433,7 +433,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
   };
 
   const incluir = (no) => { setNos((ns) => [...ns, no]); verNo(no.id); };
-  const limparConcluidos = () => setNos((ns) => ns.filter((n) => !(n.type === 'agente' && n.data.status === 'concluido' && !n.data.preso)
+  const limparConcluidos = () => setNos((ns) => ns.filter((n) => !(n.type === 'agente' && n.data.status !== 'rodando' && !n.data.preso)
     && !(n.type === 'midia' && !n.data.preso && n.data.versoes[n.data.atual]?.estado === 'aprovado')));
 
   // Tarefa arrastada da barra lateral (ou escolhida no Ctrl+K): bloco da tarefa e, abaixo, uma sessão da
@@ -524,6 +524,8 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
     if (a.tipo === 'nova-sessao') abrirSessao();
     else if (a.tipo === 'lado-a-lado') { if (pilha) desempilhar(); else empilhar(); }
     else if (a.tipo === 'focar') {
+      // Subagente que já foi tirado do canvas: vai para a conversa dele.
+      if (a.no.startsWith('ag:') && !meu(a.no)) a = { ...a, no: a.no.split(':')[1] };
       verNo(a.no);
       setTimeout(() => window.dispatchEvent(new CustomEvent('kc:focar-terminal', { detail: a.no })), 600);
     } else if (a.tipo === 'nota') {
@@ -531,6 +533,7 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
       if (aberta) verNo(aberta.id);
       else incluir(noNota(a.caminho, meioDaTela()));
     }
+    else if (a.tipo === 'sessao') incluir(noTerminal(a.titulo, info.pasta || PASTA_PADRAO, meioDaTela(), { promptInicial: a.prompt, agente: a.agente }));
     else if (a.tipo === 'tarefa') criarTarefa(a.tarefa, meioDaTela());
     else if (a.tipo === 'retomar') {
       // Conversa antiga achada no Ctrl+K: um terminal que retoma ela (claude --resume) na pasta dela.
@@ -540,7 +543,10 @@ export function Espaco({ id, info, salvo, ativo, aoMudarTerminais, aoMudarEspera
   useEffect(() => {
     const h = (ev) => { if (ev.detail?.espaco === id) fazer.current(ev.detail); };
     window.addEventListener('kc:acao', h);
-    return () => window.removeEventListener('kc:acao', h);
+    const guardados = pedidosGuardados.get(id) || [];
+    pedidosGuardados.delete(id);
+    const t = guardados.length && setTimeout(() => guardados.forEach((a) => fazer.current(a)), 300); // o canvas acabou de montar
+    return () => { clearTimeout(t); window.removeEventListener('kc:acao', h); };
   }, [id]);
 
   return (
