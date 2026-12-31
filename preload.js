@@ -1,5 +1,5 @@
 // Ponte segura entre a página (canvas) e o processo principal.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const ouvintesDados = new Map();
 ipcRenderer.on('pty:dados', (_e, id, dados) => ouvintesDados.get(id)?.(dados));
@@ -29,6 +29,20 @@ contextBridge.exposeInMainWorld('canvas', {
   aoPedirTela: (fn) => ouvir('pty:pedir-tela', fn),
   devolverTela: (pedido, linhas) => ipcRenderer.send('pty:tela', pedido, linhas),
   abrirArquivo: (caminho) => ipcRenderer.send('arquivo:abrir', caminho),
+  // Chat da sessão e mídias (vídeo, imagem, áudio)
+  conversaLer: (id) => ipcRenderer.invoke('conversa:ler', id),
+  conversaEnviar: (id, texto) => ipcRenderer.invoke('conversa:enviar', id, texto),
+  conversaPermissao: (id) => ipcRenderer.invoke('conversa:permissao', id),
+  conversaDecidir: (id, resposta) => ipcRenderer.invoke('conversa:decidir', id, resposta),
+  conversaParar: (id) => ipcRenderer.send('conversa:parar', id),
+  aoItensConversa: (fn) => ouvir('conversa:itens', fn),
+  aoMidiaNova: (fn) => ouvir('midia:nova', fn),
+  midiaInfo: (caminho) => ipcRenderer.invoke('midia:info', caminho),
+  midiaQuadro: (bytes, nome) => ipcRenderer.invoke('midia:quadro', bytes, nome),
+  midiaColar: (bytes, nome) => ipcRenderer.invoke('midia:colar', bytes, nome),
+  midiaEscolher: (pasta) => ipcRenderer.invoke('midia:escolher', pasta),
+  midiaPasta: (caminho) => ipcRenderer.send('midia:pasta', caminho),
+  caminhoDoArquivo: (arquivo) => webUtils.getPathForFile(arquivo),
   appsLer: () => ipcRenderer.invoke('apps:ler'),
   appsEditar: () => ipcRenderer.send('apps:editar'),
   appsPrograma: (indice) => ipcRenderer.send('apps:programa', indice),
@@ -48,8 +62,13 @@ contextBridge.exposeInMainWorld('canvas', {
   projetoEscolherPasta: () => ipcRenderer.invoke('projeto:escolher-pasta'),
   tarefasListar: () => ipcRenderer.invoke('tarefas:listar'),
   tarefaConcluir: (caminho, numero, texto) => ipcRenderer.invoke('tarefas:concluir', caminho, numero, texto),
+  historicoListar: (espaco) => ipcRenderer.invoke('historico:listar', espaco),
+  custoResumo: () => ipcRenderer.invoke('custo:resumo'),
   notaLer: (caminho) => ipcRenderer.invoke('nota:ler', caminho),
   notaNoObsidian: (caminho) => ipcRenderer.send('nota:obsidian', caminho),
+  rendersListar: () => ipcRenderer.invoke('renders:listar'),
+  rendersRemover: (id) => ipcRenderer.send('renders:remover', id),
+  aoRendersMudou: (fn) => ouvir('renders:mudou', fn),
   aoVaultMudou: (fn) => ouvir('vault:mudou', fn),
   gitEstado: (pasta) => ipcRenderer.invoke('git:estado', pasta),
   servicoEstado: (espaco) => ipcRenderer.invoke('servico:estado', espaco),
@@ -63,6 +82,10 @@ contextBridge.exposeInMainWorld('canvas', {
   aoInfoAgente: (fn) => ouvir('agente:info', fn),
   aoEventoAgente: (fn) => ouvir('agente:evento', fn),
   aoStatusAgente: (fn) => ouvir('agente:status', fn),
+  destinoSugerir: (texto) => ipcRenderer.invoke('destino:sugerir', texto),
+  agentesListar: () => ipcRenderer.invoke('agentes:listar'),
+  agentesAtivos: () => ipcRenderer.invoke('agentes:ativos'),
+  aoAgentesAtivos: (fn) => ouvir('agentes:ativos', fn),
 
   // Navegador: cada espaço tem o seu (o primeiro argumento é sempre o espaço); os avisos chegam com o espaço.
   aoUsoNavegador: (fn) => ouvir('navegador:uso', fn),
